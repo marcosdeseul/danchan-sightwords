@@ -70,6 +70,38 @@ export type PhraseVisualContent =
     target: string;
   };
 
+export type PhraseActivity = "build" | "match" | "route" | "timeline" | "expand" | "sequence" | "chunk";
+
+export type PhraseInteractionContent =
+  | {
+    kind: "route";
+    direction: string;
+    landmark: string;
+    landmarkSymbol: string;
+  }
+  | {
+    kind: "timeline";
+    activity: string;
+    activitySymbol: string;
+    slot: "morning" | "after-school" | "evening" | "night" | "every-day";
+    slotLabel: string;
+    order: number;
+  }
+  | {
+    kind: "expand";
+    baseTokens: string[];
+    detailTokens: string[];
+    insertAt: number;
+  }
+  | {
+    kind: "sequence";
+    chunks: string[];
+  }
+  | {
+    kind: "chunk";
+    chunks: string[];
+  };
+
 export interface PhraseItemContent {
   id: string;
   text: string;
@@ -78,6 +110,7 @@ export interface PhraseItemContent {
   meaningSafe: boolean;
   accessibilityText: string;
   visual: PhraseVisualContent;
+  interaction?: PhraseInteractionContent;
 }
 
 export interface PhraseChapterContent {

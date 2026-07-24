@@ -1,22 +1,20 @@
 import type {
   PhraseForestContent,
+  PhraseActivity,
   PhraseForestProgress,
   PhraseItemContent,
   PhraseItemResult,
   PhraseStageContent,
   PhraseStageProgress,
 } from "./types";
+export type { PhraseActivity } from "./types";
 import {
   checkpointAttemptFor, cleanCheckpointAttempt, cleanCheckpointSessionIds,
   cleanItemResults, cleanOrderedPrefix, cleanSessionIds, cleanStringIds,
   clampInteger, cloneStageProgress, phraseMissionIndexFromId, recordFrom, stableNumber,
 } from "./phraseForest/utils";
 
-export const PHRASE_MISSION_COUNT = 20;
-export const PHRASE_CHECKPOINT_START = 16;
-export const PHRASE_REQUIRED_CHECKPOINTS = 3;
-
-export type PhraseActivity = "build" | "match";
+export const PHRASE_MISSION_COUNT = 20; export const PHRASE_CHECKPOINT_START = 16; export const PHRASE_REQUIRED_CHECKPOINTS = 3;
 
 export interface PhraseMission {
   id: string;
@@ -244,6 +242,10 @@ export function activityForPhraseItem(
   mission: PhraseMission,
   item: PhraseItemContent,
 ): PhraseActivity {
+  if (item.interaction) {
+    return item.interaction.kind;
+  }
+
   return mission.requestedActivity === "match" && !item.meaningSafe
     ? "build"
     : mission.requestedActivity;

@@ -11,6 +11,20 @@ import type {
   PhraseStageProgress,
   ProgressState,
 } from "../types";
+import {
+  restoredAreaEmoji,
+  stageProgressEmoji,
+  stageProgressMessage,
+} from "./stagePresentation";
+import type { PhraseSuccessMoment } from "./stagePresentation";
+export {
+  StageWorldMission,
+  stageMissionPresentation,
+  stageProgressEmoji,
+  stageProgressMessage,
+  stageSuccessMoment,
+} from "./stagePresentation";
+export type { PhraseSuccessMoment } from "./stagePresentation";
 
 export function PhraseStageTabs({
   content,
@@ -71,149 +85,6 @@ export function PhraseScoreStrip({
       <div className="metric"><strong>{chapterPath}</strong><span>Chapter path</span></div>
       <div className="metric"><strong>⭐ {checkpointStatus.qualified}/{checkpointStatus.required}</strong><span>Reading stars</span></div>
       <div className="metric"><strong>{completedAreas}</strong><span>Areas restored</span></div>
-    </div>
-  );
-}
-
-export interface PhraseSuccessMoment {
-  emoji: string;
-  title: string;
-  message: string;
-}
-
-interface StageMissionPresentation {
-  emoji: string;
-  matchHeading: string;
-  buildHeading: string;
-  matchInstruction: string;
-  buildInstruction: string;
-  successTitle: string;
-  successMessage: (phrase: string) => string;
-  successEmoji: string;
-}
-
-const STAGE_MISSION_PRESENTATIONS: Record<number, StageMissionPresentation> = {
-  6: {
-    emoji: "🌉",
-    matchHeading: "Choose the bridge supply",
-    buildHeading: "Build the supply label",
-    matchInstruction: "Read the whole phrase and choose the exact piece the Fox needs.",
-    buildInstruction: "Put the words together to label the next bridge piece.",
-    successTitle: "Bridge piece placed!",
-    successMessage: (phrase) => `“${phrase}” connected another part of the path.`,
-    successEmoji: "🪵",
-  },
-  7: {
-    emoji: "🌼",
-    matchHeading: "Wake the matching garden",
-    buildHeading: "Build the garden label",
-    matchInstruction: "Read the describing word so the correct garden scene can bloom.",
-    buildInstruction: "Put the describing phrase in order to wake the flowers.",
-    successTitle: "The garden changed!",
-    successMessage: (phrase) => `“${phrase}” brought the matching colors and details back.`,
-    successEmoji: "🌷",
-  },
-  8: {
-    emoji: "🐇",
-    matchHeading: "Choose Rabbit’s movement",
-    buildHeading: "Build the action card",
-    matchInstruction: "Read the complete action phrase before choosing Rabbit’s move.",
-    buildInstruction: "Put the action words in order to teach Rabbit the move.",
-    successTitle: "Rabbit learned the move!",
-    successMessage: (phrase) => `Rabbit followed the “${phrase}” action card.`,
-    successEmoji: "🐇💨",
-  },
-  9: {
-    emoji: "🛠️",
-    matchHeading: "Choose the workshop task",
-    buildHeading: "Build the repair card",
-    matchInstruction: "Read both the action and the object to choose the exact repair task.",
-    buildInstruction: "Put the task words in order for the Beaver’s repair list.",
-    successTitle: "Workshop task complete!",
-    successMessage: (phrase) => `The Beaver completed “${phrase}” on the repair list.`,
-    successEmoji: "🦫✅",
-  },
-  10: {
-    emoji: "📍",
-    matchHeading: "Find the hiding place",
-    buildHeading: "Build the location clue",
-    matchInstruction: "Read the location word and find the squirrel in that exact place.",
-    buildInstruction: "Put the location clue in order to guide the Owl.",
-    successTitle: "Hiding place found!",
-    successMessage: (phrase) => `The Owl used “${phrase}” to find the right place.`,
-    successEmoji: "🦉📍",
-  },
-};
-
-export function stageMissionPresentation(stageId: number, activity: "build" | "match") {
-  const presentation = STAGE_MISSION_PRESENTATIONS[stageId] || STAGE_MISSION_PRESENTATIONS[6];
-  return {
-    emoji: presentation.emoji,
-    heading: activity === "match" ? presentation.matchHeading : presentation.buildHeading,
-    instruction: activity === "match"
-      ? presentation.matchInstruction
-      : presentation.buildInstruction,
-  };
-}
-
-export function stageSuccessMoment(
-  stageId: number,
-  phrase: string,
-  missionCompleted: boolean,
-  checkpoint: boolean,
-  checkpointQualified: boolean,
-  dailyReview = false,
-): PhraseSuccessMoment {
-  if (dailyReview && checkpoint && missionCompleted) {
-    return checkpointQualified
-      ? {
-        emoji: "⭐",
-        title: "Reading Star earned!",
-        message: `You remembered “${phrase}” all by yourself. Now your adventure continues!`,
-      }
-      : {
-        emoji: "🌱",
-        title: "Memory practice complete",
-        message: "Help made this good practice. These phrases will visit again another day.",
-      };
-  }
-
-  if (checkpoint && missionCompleted && checkpointQualified) {
-    return {
-      emoji: "⭐",
-      title: "First Reading Star earned!",
-      message: `You read “${phrase}” independently. Keep crossing the bridge!`,
-    };
-  }
-
-  const presentation = STAGE_MISSION_PRESENTATIONS[stageId] || STAGE_MISSION_PRESENTATIONS[6];
-  return {
-    emoji: presentation.successEmoji,
-    title: presentation.successTitle,
-    message: presentation.successMessage(phrase),
-  };
-}
-
-export function StageWorldMission({
-  stageId,
-  instruction,
-  missionRound,
-  missionRounds,
-}: {
-  stageId: number;
-  instruction: string;
-  missionRound: number;
-  missionRounds: number;
-}) {
-  const presentation = STAGE_MISSION_PRESENTATIONS[stageId] || STAGE_MISSION_PRESENTATIONS[6];
-  return (
-    <div className={`stage-world-mission is-stage-${stageId}`}>
-      <span className="stage-world-mission-emoji" aria-hidden="true">{presentation.emoji}</span>
-      <div>
-        <strong>World mission</strong>
-        <p>{instruction}</p>
-      </div>
-      <span className="stage-world-mission-count">Step {missionRound} of {missionRounds}</span>
     </div>
   );
 }
@@ -454,11 +325,13 @@ export function ForestProgressPanel({
 export function CompanionReward({
   stage,
   hasNextStage,
+  worldComplete = false,
   onContinue,
   onStay,
 }: {
   stage: PhraseStageContent;
   hasNextStage: boolean;
+  worldComplete?: boolean;
   onContinue: () => void;
   onStay: () => void;
 }) {
@@ -466,53 +339,25 @@ export function CompanionReward({
     <section className="companion-reward-overlay" role="dialog" aria-modal="true" aria-labelledby="companionRewardTitle">
       <div className="companion-reward-card">
         <p className="companion-reward-emoji" aria-hidden="true">{stage.companion.emoji}</p>
-        <p>Area restored</p>
-        <h2 id="companionRewardTitle">{stage.companion.name} joined you!</h2>
+        <p>{worldComplete ? "Phrase Forest complete" : "Area restored"}</p>
+        <h2 id="companionRewardTitle">
+          {worldComplete ? "The Great Reading Tree is shining!" : `${stage.companion.name} joined you!`}
+        </h2>
         <strong>{stage.restoration}</strong>
-        <p>You restored a Great Library page by reading every phrase mission.</p>
+        <p>{worldComplete
+          ? `${stage.companion.name} joined you, and Sentence City is now visible beyond the forest.`
+          : "You restored a Great Library page by reading every phrase mission."}</p>
         <div className="companion-reward-actions">
           <button type="button" onClick={onStay}>Visit this area</button>
           <button type="button" className="is-primary" onClick={onContinue}>
-            {hasNextStage ? "Continue the trail" : "See the restored forest"}
+            {hasNextStage
+              ? "Continue the trail"
+              : worldComplete
+                ? "See Sentence City preview"
+                : "See the restored forest"}
           </button>
         </div>
       </div>
     </section>
   );
-}
-
-function restoredAreaEmoji(stageId: number): string {
-  if (stageId === 6) return "🌉";
-  if (stageId === 7) return "🌷🌼🌻";
-  if (stageId === 8) return "🌿🎯🌿";
-  if (stageId === 9) return "🛖🛠️";
-  return "🌳🏡🌳";
-}
-
-export function stageProgressEmoji(stageId: number, completedMissions: number): string {
-  const chapter = Math.min(Math.floor(completedMissions / 5), 3);
-  const progress: Record<number, string[]> = {
-    6: ["🪵 · · · 🪵", "🪵 ━ · 🪵", "🪵 ━━ 🪵", "🌉 · ✨"],
-    7: ["🌱 · 🌱", "🌱 🌷 🌱", "🌼 🌷 🌱", "🌼 🌷 🌻"],
-    8: ["🌿 · 🌿", "🌿 🐇 🌿", "🌿 🐇 🎯", "🌿 🎯 🌿"],
-    9: ["🪵 · 🔧", "🪵 🛠️ 🔧", "🛖 🛠️ 🔧", "🛖 🧰 ✨"],
-    10: ["🌳 · 🌳", "🌳 🐿️ 🌳", "🌳 🏡 🌳", "🌳 🏡 🦉"],
-  };
-  return (progress[stageId] || progress[6])[chapter];
-}
-
-export function stageProgressMessage(
-  stageId: number,
-  completedMissions: number,
-  fallback: string,
-): string {
-  const chapter = Math.min(Math.floor(completedMissions / 5), 3);
-  const messages: Record<number, string[]> = {
-    6: ["The bridge pieces are waiting.", "The first bridge section is connected.", "The crossing is taking shape.", "One final set of phrase gates remains."],
-    7: ["The garden is sleeping.", "The first flowers are awake.", "Descriptions are repainting the garden.", "The garden scavenger hunt is ready."],
-    8: ["The clearing is still.", "Rabbit has started moving.", "More action stations are awake.", "The final action course is ready."],
-    9: ["The repair list is waiting.", "The first workshop tools are working.", "Habitats are being repaired.", "The final repair list is ready."],
-    10: ["The grove friends are hidden.", "The first hiding places are mapped.", "The treehouse clues are taking shape.", "The final grove search is ready."],
-  };
-  return (messages[stageId] || [fallback, fallback, fallback, fallback])[chapter];
 }

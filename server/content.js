@@ -2,7 +2,7 @@
 
 const { createPhraseForest } = require("./phrase-content");
 
-const CONTENT_VERSION = 7;
+const CONTENT_VERSION = 8;
 
 const FIRST_100 = [
   "the", "of", "and", "a", "to", "in", "is", "you", "that", "it",

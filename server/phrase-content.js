@@ -1,5 +1,7 @@
 "use strict";
 
+const { advancedStageSpecs } = require("./phrase-advanced-content");
+
 const TABLE_VISUAL_TOKEN = "[table]";
 
 const CHAPTERS = Object.freeze([
@@ -253,6 +255,7 @@ const STAGE_SPECS = Object.freeze([
     intro: "Read location clues to find every hidden forest friend.",
     groups: stageTenGroups(),
   },
+  ...advancedStageSpecs(),
 ]);
 
 function createPhraseForest(allowedWords) {
@@ -305,8 +308,9 @@ function phraseItem(stageId, group, item, groupIndex, itemIndex) {
     tokens: text.split(" "),
     contrastKey: `stage-${stageId}-${group.key}`,
     meaningSafe: item.meaningSafe !== false,
-    accessibilityText: sceneAccessibilityText(stageId, text),
+    accessibilityText: item.accessibilityText || sceneAccessibilityText(stageId, text),
     visual: item.visual,
+    interaction: item.interaction,
   };
 }
 

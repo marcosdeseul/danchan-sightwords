@@ -126,6 +126,11 @@ describe("Phrase Forest learning controls", () => {
       "Choose Rabbit’s movement",
       "Choose the workshop task",
       "Find the hiding place",
+      "Guide Deer through the trail",
+      "Place the activity in time",
+      "Grow the landmark phrase",
+      "Build the next rescue step",
+      "Find the phrase stepping stones",
     ];
     const expectedSuccess = [
       "Bridge piece placed!",
@@ -133,11 +138,20 @@ describe("Phrase Forest learning controls", () => {
       "Rabbit learned the move!",
       "Workshop task complete!",
       "Hiding place found!",
+      "Trail section restored!",
+      "The forest clock moved!",
+      "Landmark found!",
+      "Rescue step complete!",
+      "Reading path connected!",
     ];
 
-    [6, 7, 8, 9, 10].forEach((stageId, index) => {
+    [6, 7, 8, 9, 10, 11, 12, 13, 14, 15].forEach((stageId, index) => {
       expect(stageMissionPresentation(stageId, "match").heading).toBe(expectedHeadings[index]);
-      expect(stageMissionPresentation(stageId, "build").heading).not.toBe(expectedHeadings[index]);
+      if (stageId <= 10) {
+        expect(stageMissionPresentation(stageId, "build").heading).not.toBe(expectedHeadings[index]);
+      } else {
+        expect(stageMissionPresentation(stageId, "build").heading).toBe(expectedHeadings[index]);
+      }
       expect(stageSuccessMoment(stageId, "my book", false, false, false).title)
         .toBe(expectedSuccess[index]);
       expect(stageProgressEmoji(stageId, 0)).toBeTruthy();
@@ -374,7 +388,7 @@ describe("Phrase Forest learning controls", () => {
     expect(stay).toHaveBeenCalledOnce();
     expect(continueJourney).toHaveBeenCalledOnce();
 
-    [7, 8, 9, 10].forEach((stageId) => {
+    [7, 8, 9, 10, 11, 12, 13, 14, 15].forEach((stageId) => {
       const candidate = createStage(stageId);
       rerender(
         <ForestProgressPanel
@@ -399,6 +413,20 @@ describe("Phrase Forest learning controls", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "See the restored forest" }));
     expect(continueJourney).toHaveBeenCalledTimes(2);
+
+    rerender(
+      <CompanionReward
+        stage={createStage(15)}
+        hasNextStage={false}
+        worldComplete={true}
+        onContinue={continueJourney}
+        onStay={stay}
+      />,
+    );
+    expect(screen.getByRole("dialog", { name: "The Great Reading Tree is shining!" }))
+      .toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "See Sentence City preview" }));
+    expect(continueJourney).toHaveBeenCalledTimes(3);
   });
 });
 

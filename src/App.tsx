@@ -27,6 +27,7 @@ import { useWordFlow } from "./app/hooks/useWordFlow";
 import { phraseReadingDayId, readingDayControl } from "./app/phraseDays";
 export { phraseReadingDayId, readingDayControl } from "./app/phraseDays";
 import { AuthPanel, Brand, ScoreStrip, StageTabs } from "./app/components/Shell";
+import { WorldTabs } from "./app/components/WorldTabs";
 import { ProgressPanel, WordCard, fittedWordFontSize } from "./app/components/Word";
 import {
   FieldTripOverlay,
@@ -284,6 +285,9 @@ export default function App() {
     state.progress.phraseForest.unlockedStageIds.length > 0 &&
     wordAcademyComplete(state.content, state.progress),
   );
+  const finalPhraseStageId = state.content.phraseForest?.stages.at(-1)?.id;
+  const phraseWorldComplete = finalPhraseStageId !== undefined &&
+    state.progress.phraseForest.completedStageIds.includes(finalPhraseStageId);
   const phraseWorldActive = state.activeWorld === "phrases" && phraseWorldAvailable;
   const phraseStage = phraseWorldActive
     ? state.content.phraseForest!.stages.find(
@@ -336,25 +340,12 @@ export default function App() {
           />
         </header>
 
-        <nav className="world-tabs" aria-label="Learning worlds">
-          <button
-            type="button"
-            className={!phraseWorldActive ? "is-active" : ""}
-            onClick={() => switchWorld("words")}
-          >
-            <span aria-hidden="true">⭐</span>
-            <span><strong>Word Academy</strong><small>Stages 1-5</small></span>
-          </button>
-          <button
-            type="button"
-            className={phraseWorldActive ? "is-active" : ""}
-            disabled={!phraseWorldAvailable}
-            onClick={() => switchWorld("phrases")}
-          >
-            <span aria-hidden="true">🌲</span>
-            <span><strong>Phrase Forest</strong><small>{phraseWorldAvailable ? "Stages 6-10" : "Complete 1,000 words"}</small></span>
-          </button>
-        </nav>
+        <WorldTabs
+          phraseWorldActive={phraseWorldActive}
+          phraseWorldAvailable={phraseWorldAvailable}
+          phraseWorldComplete={phraseWorldComplete}
+          onSwitch={switchWorld}
+        />
 
         {phraseWorldActive && state.content.phraseForest ? (
           <PhraseForestWorld

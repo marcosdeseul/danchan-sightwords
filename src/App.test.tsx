@@ -711,7 +711,7 @@ describe("App integration", () => {
 
     const phraseButton = screen.getByRole("button", { name: /Phrase Forest/ });
     expect(phraseButton).toBeEnabled();
-    expect(phraseButton).toHaveTextContent("Stages 6-10");
+    expect(phraseButton).toHaveTextContent("Stages 6-15");
     fireEvent.click(phraseButton);
 
     await screen.findByRole("heading", { name: "Choose the bridge supply" });

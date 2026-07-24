@@ -109,7 +109,7 @@ test("opens the quick word check after marking a Word Academy word known", async
   await expect(page.getByRole("dialog", { name: "Which word did you hear?" })).toBeVisible();
 });
 
-for (const stageId of [6, 7, 8, 9, 10]) {
+for (const stageId of [6, 7, 8, 9, 10, 11, 12, 13, 14, 15]) {
   test(`renders Phrase Forest Stage ${stageId}`, async ({ page }) => {
     const stage = PHRASE_FOREST.stages.find((candidate) => candidate.id === stageId)!;
     await mockAuthenticatedApi(page, progressFor(stageId));
@@ -136,7 +136,39 @@ test("renders the Stage 10 scene-choice activity", async ({ page }) => {
   await expect(page.locator(".phrase-meaning-choices")).toBeVisible();
 });
 
-test("keeps the authored stage boundary at Stage 10", () => {
+test("renders every advanced Phrase Forest interaction", async ({ page }) => {
+  const activities = new Map([
+    [11, ".route-activity"],
+    [12, ".timeline-activity"],
+    [13, ".expansion-activity"],
+    [14, ".sequence-activity"],
+    [15, ".chunk-activity"],
+  ]);
+
+  for (const [stageId, selector] of activities) {
+    await mockAuthenticatedApi(page, progressFor(stageId));
+    await page.goto("/");
+    await page.getByRole("button", { name: /Phrase Forest/ }).click();
+    await expect(page.locator(selector)).toBeVisible();
+  }
+});
+
+test("reveals the locked Sentence City preview after Stage 15", async ({ page }) => {
+  const progress = progressFor(15);
+  const stage15 = PHRASE_FOREST.stages.find((stage) => stage.id === 15)!;
+  progress.phraseForest.stages["15"] = phraseStageState(stage15, true);
+  progress.phraseForest.completedStageIds = PHRASE_FOREST.stages.map((stage) => stage.id);
+  progress.phraseForest.unlockedStageIds = PHRASE_FOREST.stages.map((stage) => stage.id);
+  await mockAuthenticatedApi(page, progress);
+  await page.goto("/");
+
+  const preview = page.getByRole("button", { name: /Sentence City.*Stage 16 coming next/ });
+  await expect(preview).toBeVisible();
+  await expect(preview).toBeDisabled();
+});
+
+test("keeps the authored Phrase Forest boundary at Stage 15", () => {
   expect(STAGES.map((stage) => stage.id)).toEqual([1, 2, 3, 4, 5]);
-  expect(PHRASE_FOREST.stages.map((stage) => stage.id)).toEqual([6, 7, 8, 9, 10]);
+  expect(PHRASE_FOREST.stages.map((stage) => stage.id))
+    .toEqual([6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
 });
