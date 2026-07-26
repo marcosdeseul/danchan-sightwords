@@ -14,7 +14,7 @@ const {
 } = require("../server/progress");
 
 test("staged content has the expected word counts", () => {
-  assert.equal(PUBLIC_CONTENT.version, 7);
+  assert.equal(PUBLIC_CONTENT.version, 8);
   assert.equal(PUBLIC_CONTENT.stages[0].words.length, 100);
   assert.equal(PUBLIC_CONTENT.stages[1].words.length, 150);
   assert.equal(PUBLIC_CONTENT.stages[2].words.length, 200);
@@ -115,19 +115,22 @@ test("default progress starts at stage 1 only", () => {
   assert.equal(progress.phraseForest.activeStageId, 6);
   assert.deepEqual(progress.phraseForest.unlockedStageIds, []);
   assert.deepEqual(progress.phraseForest.completedStageIds, []);
-  assert.equal(Object.keys(progress.phraseForest.stages).length, 5);
+  assert.equal(Object.keys(progress.phraseForest.stages).length, 10);
 });
 
-test("Phrase Forest defines five detailed stages using only the 1,000 known words", () => {
+test("Phrase Forest defines ten detailed stages using only the 1,000 known words", () => {
   const forest = PUBLIC_CONTENT.phraseForest;
   const allowedWords = new Set(PUBLIC_CONTENT.stages.flatMap((stage) => stage.words));
   const phraseIds = [];
 
   assert.equal(forest.title, "Phrase Forest");
-  assert.deepEqual(forest.stages.map((stage) => stage.id), [6, 7, 8, 9, 10]);
+  assert.deepEqual(
+    forest.stages.map((stage) => stage.id),
+    [6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+  );
   assert.deepEqual(
     forest.stages.map((stage) => stage.companion.name),
-    ["Fox", "Butterfly", "Rabbit", "Beaver", "Owl"],
+    ["Fox", "Butterfly", "Rabbit", "Beaver", "Owl", "Deer", "Firefly", "Hedgehog", "Raccoon", "Bear"],
   );
 
   forest.stages.forEach((stage) => {
@@ -150,7 +153,7 @@ test("Phrase Forest defines five detailed stages using only the 1,000 known word
     });
   });
 
-  assert.equal(new Set(phraseIds).size, 375);
+  assert.equal(new Set(phraseIds).size, 750);
 
   const phraseItem = (stageId, text) => {
     const stage = forest.stages.find((candidate) => candidate.id === stageId);
@@ -161,6 +164,14 @@ test("Phrase Forest defines five detailed stages using only the 1,000 known word
   assert.match(phraseItem(9, "clean the table").visual.symbol, /\[table\]/);
   assert.equal(phraseItem(10, "on the table").visual.anchor, "[table]");
   assert.equal(phraseItem(10, "on the bed").visual.anchor, "🛏️");
+  assert.equal(phraseItem(11, "down the road").interaction.kind, "route");
+  assert.equal(phraseItem(12, "read in the morning").interaction.kind, "timeline");
+  assert.equal(phraseItem(13, "the little red ball").interaction.kind, "expand");
+  assert.equal(phraseItem(14, "could not find the book").interaction.kind, "sequence");
+  assert.equal(
+    phraseItem(15, "the little dog went into the house").interaction.kind,
+    "chunk",
+  );
 });
 
 test("Phrase Forest content generation rejects words outside its approved foundation", () => {
@@ -295,6 +306,61 @@ test("finishing all 20 missions restores an area and unlocks the next phrase sta
   assert.equal(clean.phraseForest.stages["6"].restoredArea, true);
   assert.equal(clean.phraseForest.stages["6"].companionUnlocked, true);
   assert.equal(clean.phraseForest.stages["7"].currentRoundIndex, 2);
+});
+
+test("completing Stage 15 finishes Phrase Forest without creating Stage 16 progress", () => {
+  const progress = completedWordAcademyProgress();
+  const stageIds = PUBLIC_CONTENT.phraseForest.stages.map((stage) => stage.id);
+  progress.phraseForest = {
+    activeStageId: 15,
+    stages: Object.fromEntries(stageIds.map((stageId) => {
+      const completedMissionIds = phraseMissionIds(stageId, 20);
+      const completedCheckpointIds = completedMissionIds.slice(15, 18);
+      return [String(stageId), {
+        completed: true,
+        completedMissionIds,
+        completedCheckpointIds,
+        checkpointSessionIds: Object.fromEntries(
+          completedCheckpointIds.map((missionId, index) => [
+            missionId,
+            `stage-${stageId}-session-${index + 1}`,
+          ]),
+        ),
+      }];
+    })),
+  };
+
+  const clean = sanitizeProgress(progress);
+
+  assert.deepEqual(clean.phraseForest.unlockedStageIds, stageIds);
+  assert.deepEqual(clean.phraseForest.completedStageIds, stageIds);
+  assert.equal(clean.phraseForest.activeStageId, 15);
+  assert.equal(clean.phraseForest.stages["15"].completed, true);
+  assert.equal(clean.phraseForest.stages["16"], undefined);
+});
+
+test("version 7 Phrase Forest progress keeps Stages 6-10 and initializes the new stages", () => {
+  const progress = completedWordAcademyProgress();
+  progress.version = 7;
+  progress.phraseForest = {
+    activeStageId: 10,
+    stages: {
+      6: { completed: true, completedMissionIds: phraseMissionIds(6, 20) },
+      7: { completed: true, completedMissionIds: phraseMissionIds(7, 20) },
+      8: { completed: true, completedMissionIds: phraseMissionIds(8, 20) },
+      9: { completed: true, completedMissionIds: phraseMissionIds(9, 20) },
+      10: { completedMissionIds: phraseMissionIds(10, 1), currentRoundIndex: 2 },
+    },
+  };
+
+  const clean = sanitizeProgress(progress);
+
+  assert.deepEqual(clean.phraseForest.unlockedStageIds, [6, 7, 8, 9, 10]);
+  assert.deepEqual(clean.phraseForest.completedStageIds, [6, 7, 8, 9]);
+  assert.equal(clean.phraseForest.activeStageId, 10);
+  assert.deepEqual(clean.phraseForest.stages["10"].completedMissionIds, phraseMissionIds(10, 1));
+  assert.equal(clean.phraseForest.stages["10"].currentRoundIndex, 2);
+  assert.equal(clean.phraseForest.stages["11"].completed, false);
 });
 
 test("Phrase Forest sanitizes session evidence and preserves legacy completed stages", () => {

@@ -2,13 +2,13 @@
 
 Status: Canonical product direction
 
-Last updated: 2026-07-21
+Last updated: 2026-07-24
 
 Scope: The complete progression from the existing 1,000 sight words to independent book reading
 
-Current implementation: Word Academy remains intact, and the first playable
-Phrase Forest release now covers Stages 6-10. Stages 11 onward remain the
-canonical roadmap below.
+Current implementation: Word Academy remains intact, and Phrase Forest now
+covers its complete Stages 6-15 progression. Sentence City and later worlds
+remain the canonical roadmap below.
 
 ## 1. North star
 
@@ -162,6 +162,7 @@ path decorations, and forest badges.
 Detailed delivery plan:
 
 - [Phrase Forest Stages 6-10](phrase-forest-stages-6-10-plan.md)
+- [Phrase Forest Stages 11-15](phrase-forest-stages-11-15-plan.md)
 
 | Stage | Focus | Text progression | Signature play | Capstone |
 | ---: | --- | --- | --- | --- |

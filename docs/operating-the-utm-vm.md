@@ -3,12 +3,18 @@
 ## Purpose and boundaries
 
 `sight-words-vm` is an Ubuntu Server 26.04 ARM64 guest running under UTM on
-the Mac. The Mac builds Linux ARM64 image archives; the VM runs Docker,
-PostgreSQL, Cloudflared, and Alpamon.
+the Mac. Manual releases build Linux ARM64 image archives on the Mac;
+automatic releases build them on GitHub. The VM runs Docker, PostgreSQL,
+Cloudflared, and Alpamon.
 
 Routine guest administration uses Alpacon and an approved, time-limited Work
 Session. Do not enable SSH as a convenience path. See
 [Using Alpacon](using-alpacon.md) for the session and sudo rules.
+
+The restricted GitHub production workflow is the only unattended exception.
+It can upload an application archive and invoke the root-owned deployment
+program, but it cannot run general commands or transfer production data. See
+[Deploying with GitHub Actions](deploying-with-github-actions.md).
 
 For reconstruction of a missing or unusable guest, follow the
 [environment rebuild runbook](rebuilding-the-utm-environment.md). This document

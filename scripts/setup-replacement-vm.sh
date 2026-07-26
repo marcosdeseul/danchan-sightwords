@@ -10,6 +10,7 @@ readonly SHARED_TAG=share
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
 BACKUP_ASSET_DIR=${REPO_ROOT}/ops/backup
+DEPLOY_ASSET_DIR=${REPO_ROOT}/ops/deploy
 
 COMMAND=help
 DRY_RUN=false
@@ -400,6 +401,18 @@ install_backup_units() {
     grep -q . || die "manual backup did not publish a completed archive"
 }
 
+install_deployment_program() {
+  [[ -f ${DEPLOY_ASSET_DIR}/sight-words-deploy ]] ||
+    die "missing deployment asset: ${DEPLOY_ASSET_DIR}/sight-words-deploy"
+
+  install -m 0755 \
+    "${DEPLOY_ASSET_DIR}/sight-words-deploy" \
+    /usr/local/sbin/sight-words-deploy
+  install -d -o root -g root -m 0700 \
+    /var/tmp/sight-words-deploy \
+    /var/lib/sight-words-deploy
+}
+
 print_deploy_dry_run() {
   cat <<EOF
 [replacement-setup] DRY RUN: deploy stage would:
@@ -412,6 +425,7 @@ print_deploy_dry_run() {
   - start PostgreSQL, explicitly restore the selected backup, and clear sessions
   - start and health-check the private application
   - install, enable, and manually test the version-controlled backup timer
+  - install the root-owned automatic deployment program and private staging paths
   - leave Cloudflared stopped until the separate tunnel stage
 EOF
 }
@@ -497,6 +511,7 @@ deploy_stage() {
   printf '\n'
 
   install_backup_units
+  install_deployment_program
   log "private application and backup timer are ready"
   log "install the Cloudflare token through a short user Work Session next"
 }

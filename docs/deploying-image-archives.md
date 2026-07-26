@@ -1,8 +1,10 @@
 # Deploying Docker images to the UTM VM
 
-This guide covers routine application releases. For replacement of the whole
-Ubuntu guest, including PostgreSQL restore, Alpamon commissioning, backups, and
-Cloudflare reconnection, follow the
+This guide covers manual and recovery application releases. Routine releases
+may also use the restricted workflow in
+[Deploying with GitHub Actions](deploying-with-github-actions.md). For
+replacement of the whole Ubuntu guest, including PostgreSQL restore, Alpamon
+commissioning, backups, and Cloudflare reconnection, follow the
 [environment rebuild runbook](rebuilding-the-utm-environment.md).
 
 ## Decision
@@ -15,9 +17,9 @@ This keeps the VM simple and avoids giving it a GitHub deploy key or other
 repository credential. It also moves CPU- and memory-intensive image builds
 off the 2-CPU, 4 GB VM and onto the Mac mini.
 
-Later, this can be changed to a container registry such as GHCR. The Compose
-configuration deliberately uses an image tag, so the switch would only change
-how the VM obtains that image.
+The automatic workflow transfers the same archive format directly through
+Alpacon. It does not introduce a registry, VM repository credentials, or a
+self-hosted runner.
 
 ## What crosses the Mac-to-VM boundary
 

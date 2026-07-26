@@ -29,10 +29,12 @@ The VM is disposable only if these inputs exist outside its virtual disk:
 │   ├── scripts/
 │   │   └── setup-replacement-vm.sh
 │   └── ops/
-│       └── backup/
-│           ├── sight-words-backup
-│           ├── sight-words-backup.service
-│           └── sight-words-backup.timer
+│       ├── backup/
+│       │   ├── sight-words-backup
+│       │   ├── sight-words-backup.service
+│       │   └── sight-words-backup.timer
+│       └── deploy/
+│           └── sight-words-deploy
 ├── sight-words-<git-commit>.tar
 ├── sight-words-<git-commit>.tar.sha256
 ├── sight-words-postgres-<timestamp>.dump
@@ -78,6 +80,12 @@ Those remain explicit trust-boundary steps. The `host` stage requires
 `--confirm-fresh-host`, while the destructive database operation requires
 `--confirm-restore` and an archive checksum.
 
+After recovery is verified, reinstall the automatic deployment program from
+the recovery bundle and run its read-only check through an approved Work
+Session. Do not enable GitHub deployment until the replacement server name and
+Alpacon token server ACL have both been updated. See
+[Deploying with GitHub Actions](deploying-with-github-actions.md).
+
 Before a failure, refresh the recovery bundle on the Mac from a clean checkout:
 
 ```bash
@@ -88,6 +96,7 @@ rsync -a --delete \
   --relative \
   compose.production.yaml \
   scripts/setup-replacement-vm.sh \
+  ops/deploy/sight-words-deploy \
   ops/backup/sight-words-backup \
   ops/backup/sight-words-backup.service \
   ops/backup/sight-words-backup.timer \

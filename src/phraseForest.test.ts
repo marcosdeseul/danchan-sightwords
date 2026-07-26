@@ -265,6 +265,15 @@ describe("Phrase Forest missions", () => {
     expect(activityForPhraseItem(mission, unsafeItem)).toBe("build");
     expect(activityForPhraseItem(mission, safeItem)).toBe("match");
     expect(activityForPhraseItem({ ...mission, requestedActivity: "build" }, safeItem)).toBe("build");
+    expect(activityForPhraseItem(mission, {
+      ...safeItem,
+      interaction: {
+        kind: "route",
+        direction: "around",
+        landmark: "the tree",
+        landmarkSymbol: "🌳",
+      },
+    })).toBe("route");
 
     const choices = meaningChoicesForItem(stage, safeItem);
     expect(choices).toHaveLength(3);

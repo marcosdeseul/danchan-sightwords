@@ -33,6 +33,7 @@ import {
   stageMissionPresentation,
   stageSuccessMoment,
 } from "./phraseForest/components";
+import { AdvancedPhraseActivity } from "./phraseForest/advancedActivities";
 export {
   CompanionReward,
   DailyReadingBanner,
@@ -346,7 +347,15 @@ export function PhraseForestWorld({
                 onPlayWord={(word) => recordHelp("wordHelp", word)}
               />
 
-              {activity === "match" ? (
+              {item.interaction ? (
+                <AdvancedPhraseActivity
+                  item={item}
+                  choices={choices}
+                  disabled={advancing}
+                  onCorrect={completeCurrentRound}
+                  onError={recordError}
+                />
+              ) : activity === "match" ? (
                 <MeaningChoices
                   choices={choices}
                   disabled={advancing}
@@ -409,6 +418,7 @@ export function PhraseForestWorld({
         <CompanionReward
           stage={rewardStage}
           hasNextStage={rewardNextStageId !== null}
+          worldComplete={rewardStage.id === content.stages.at(-1)?.id}
           onContinue={continueAfterReward}
           onStay={() => {
             setRewardStageId(null);
