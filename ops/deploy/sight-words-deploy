@@ -8,6 +8,7 @@ readonly COMPOSE_FILE=${DEPLOY_DIR}/compose.production.yaml
 readonly STAGING_DIR=/var/tmp/sight-words-deploy
 readonly STATE_DIR=/var/lib/sight-words-deploy
 readonly LOCK_FILE=/run/lock/sight-words-deploy.lock
+readonly UPLOAD_USER=sightwordsdeploy
 readonly BACKUP_SERVICE=sight-words-backup.service
 readonly PUBLIC_HEALTH_URL=https://words.marcokwak.com/api/health
 readonly APP_CONTAINER=sight-words-app-1
@@ -33,13 +34,27 @@ require_root() {
   [[ ${EUID} -eq 0 ]] || die "run as root"
 }
 
+validate_staging_directory() {
+  local mode ownership
+
+  [[ -d ${STAGING_DIR} ]] ||
+    die "missing deployment staging directory: ${STAGING_DIR}"
+  ownership=$(stat --format '%U:%G' "${STAGING_DIR}") || return 1
+  [[ ${ownership} == "${UPLOAD_USER}:${UPLOAD_USER}" ]] ||
+    die "deployment staging directory must be owned by ${UPLOAD_USER}:${UPLOAD_USER}"
+  mode=$(stat --format '%a' "${STAGING_DIR}") || return 1
+  [[ ${mode} == 700 ]] ||
+    die "deployment staging directory must have mode 0700"
+}
+
 require_prerequisites() {
   local command_name
 
-  for command_name in awk chmod chown curl date docker flock grep install mktemp mv rm sed sha256sum systemctl tr; do
+  for command_name in awk chmod chown curl date docker flock grep install mktemp mv rm sed sha256sum stat systemctl tr; do
     command -v "${command_name}" >/dev/null || die "missing command: ${command_name}"
   done
 
+  validate_staging_directory
   [[ -d ${DEPLOY_DIR} ]] || die "missing deployment directory: ${DEPLOY_DIR}"
   [[ -f ${ENV_FILE} ]] || die "missing production environment file"
   [[ -f ${COMPOSE_FILE} ]] || die "missing production Compose file"
@@ -256,7 +271,6 @@ deploy_image() {
 
 main() {
   require_root
-  install -d -m 0700 "${STAGING_DIR}"
   exec 9>"${LOCK_FILE}"
   flock -n 9 || die "another deployment is already running"
 

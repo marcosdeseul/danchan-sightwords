@@ -23,8 +23,9 @@ protected main
     ├── build linux/arm64 archive + SHA-256
     ├── retain artifact for 14 days
     └── Alpacon API token
+        ├── act only as the locked sightwordsdeploy account
         ├── upload only to /var/tmp/sight-words-deploy/
-        └── run only /usr/local/sbin/sight-words-deploy as root
+        └── sudo only /usr/local/sbin/sight-words-deploy
             ├── validate archive and image
             ├── create PostgreSQL backup
             ├── change only APP_IMAGE
@@ -42,9 +43,19 @@ Bootstrap must happen through a short, approved Alpacon Work Session before
 automatic deployment is enabled.
 
 Copy the committed deployment program to the UTM shared folder from a clean
-checkout, then install it and its private staging directories:
+checkout, then install it, the locked upload account, and the private staging
+directories:
 
 ```bash
+sudo useradd \
+  --system \
+  --user-group \
+  --home-dir /var/lib/sightwordsdeploy \
+  --create-home \
+  --shell /bin/bash \
+  sightwordsdeploy
+sudo usermod --lock sightwordsdeploy
+
 sudo install \
   -o root \
   -g root \
@@ -52,9 +63,10 @@ sudo install \
   /mnt/utm/sight-words-recovery/ops/deploy/sight-words-deploy \
   /usr/local/sbin/sight-words-deploy
 
-sudo install -d -o root -g root -m 0700 \
-  /var/tmp/sight-words-deploy \
-  /var/lib/sight-words-deploy
+sudo install -d -o sightwordsdeploy -g sightwordsdeploy -m 0700 \
+  /var/lib/sightwordsdeploy \
+  /var/tmp/sight-words-deploy
+sudo install -d -o root -g root -m 0700 /var/lib/sight-words-deploy
 
 sudo /usr/local/sbin/sight-words-deploy check
 ```
@@ -81,9 +93,24 @@ Configure the token's deny-by-default ACLs:
 | ACL | Allowed value |
 | --- | --- |
 | Server | The exact connected and commissioned production server name |
-| File | Upload only, `/var/tmp/sight-words-deploy/sight-words-*.tar*`, username `root` |
-| Command | `/usr/local/sbin/sight-words-deploy check`, username `root` |
-| Command | `/usr/local/sbin/sight-words-deploy deploy`, username `root` |
+| File | Upload only, `/var/tmp/sight-words-deploy/sight-words-*.tar*`, username `sightwordsdeploy` |
+| File | Upload only, `/var/tmp/sight-words-deploy/release.commit`, username `sightwordsdeploy` |
+| Command | `sudo -n /usr/local/sbin/sight-words-deploy check`, username `sightwordsdeploy` |
+| Command | `sudo -n /usr/local/sbin/sight-words-deploy deploy`, username `sightwordsdeploy` |
+
+Direct root commands remain disabled. Create one automation-only passwordless
+sudo policy for the exact production server and the `sightwordsdeploy` user,
+running as root, that permits only these raw commands:
+
+```text
+/usr/local/sbin/sight-words-deploy check
+/usr/local/sbin/sight-words-deploy deploy
+```
+
+The token command ACL evaluates the full `sudo -n ...` command. The sudo policy
+evaluates the raw command after the wrapper. This long-lived, exact policy is
+the unattended GitHub exception; human and agent maintenance must continue to
+use temporary Work Session policies.
 
 Do not add file-download access, other servers, other usernames, token
 management, shell wildcards, package management, Docker commands, or arbitrary
@@ -103,7 +130,8 @@ Create a GitHub Environment named `production`:
 - secret: `ALPACON_API_TOKEN`;
 - variables:
   - `ALPACON_WORKSPACE_URL`;
-  - `ALPACON_TARGET_SERVER`.
+  - `ALPACON_TARGET_SERVER`;
+  - `ALPACON_DEPLOY_USER`, set to `sightwordsdeploy`.
 
 Create the repository variable `PRODUCTION_DEPLOY_ENABLED`. Leave it absent or
 set to `false` during bootstrap.
@@ -137,9 +165,10 @@ The workflow:
 2. builds and inspects `sight-words:<12-character-commit>` for
    `linux/arm64`;
 3. exports the image archive and SHA-256 sidecar;
-4. retains both as a GitHub artifact for 14 days;
+4. retains the archive, sidecar, and release manifest as a GitHub artifact for
+   14 days;
 5. runs the server-side `check`;
-6. uploads the archive and sidecar through Alpacon;
+6. uploads the archive, sidecar, and release manifest through Alpacon;
 7. invokes `sight-words-deploy deploy`.
 
 All third-party actions are pinned to immutable commit SHAs.

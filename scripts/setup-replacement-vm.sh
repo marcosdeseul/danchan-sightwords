@@ -6,6 +6,8 @@ readonly ENV_FILE=${DEPLOY_DIR}/.env.production
 readonly DEPLOY_COMPOSE_FILE=${DEPLOY_DIR}/compose.production.yaml
 readonly SHARED_MOUNT=/mnt/utm
 readonly SHARED_TAG=share
+readonly DEPLOY_UPLOAD_USER=sightwordsdeploy
+readonly DEPLOY_UPLOAD_HOME=/var/lib/sightwordsdeploy
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
@@ -402,15 +404,41 @@ install_backup_units() {
 }
 
 install_deployment_program() {
+  local account_home account_shell passwd_entry
+
   [[ -f ${DEPLOY_ASSET_DIR}/sight-words-deploy ]] ||
     die "missing deployment asset: ${DEPLOY_ASSET_DIR}/sight-words-deploy"
+
+  if id -u "${DEPLOY_UPLOAD_USER}" >/dev/null 2>&1; then
+    passwd_entry=$(getent passwd "${DEPLOY_UPLOAD_USER}")
+    IFS=: read -r _ _ _ _ _ account_home account_shell <<<"${passwd_entry}"
+    [[ ${account_home} == "${DEPLOY_UPLOAD_HOME}" ]] ||
+      die "${DEPLOY_UPLOAD_USER} has unexpected home ${account_home}"
+    [[ ${account_shell} == /bin/bash ]] ||
+      die "${DEPLOY_UPLOAD_USER} has unexpected shell ${account_shell}"
+    [[ $(id -gn "${DEPLOY_UPLOAD_USER}") == "${DEPLOY_UPLOAD_USER}" ]] ||
+      die "${DEPLOY_UPLOAD_USER} must use its private primary group"
+  else
+    useradd \
+      --system \
+      --user-group \
+      --home-dir "${DEPLOY_UPLOAD_HOME}" \
+      --create-home \
+      --shell /bin/bash \
+      "${DEPLOY_UPLOAD_USER}"
+  fi
+  usermod --lock "${DEPLOY_UPLOAD_USER}"
 
   install -m 0755 \
     "${DEPLOY_ASSET_DIR}/sight-words-deploy" \
     /usr/local/sbin/sight-words-deploy
-  install -d -o root -g root -m 0700 \
-    /var/tmp/sight-words-deploy \
-    /var/lib/sight-words-deploy
+  install -d \
+    -o "${DEPLOY_UPLOAD_USER}" \
+    -g "${DEPLOY_UPLOAD_USER}" \
+    -m 0700 \
+    "${DEPLOY_UPLOAD_HOME}" \
+    /var/tmp/sight-words-deploy
+  install -d -o root -g root -m 0700 /var/lib/sight-words-deploy
 }
 
 print_deploy_dry_run() {
@@ -425,7 +453,8 @@ print_deploy_dry_run() {
   - start PostgreSQL, explicitly restore the selected backup, and clear sessions
   - start and health-check the private application
   - install, enable, and manually test the version-controlled backup timer
-  - install the root-owned automatic deployment program and private staging paths
+  - create the locked sightwordsdeploy automation account
+  - install the root-owned deployment program and isolated staging/state paths
   - leave Cloudflared stopped until the separate tunnel stage
 EOF
 }
@@ -451,6 +480,10 @@ deploy_stage() {
   require_root
   ${CONFIRM_RESTORE} ||
     die "database recovery requires --confirm-restore"
+  require_command getent
+  require_command id
+  require_command useradd
+  require_command usermod
   assert_supported_guest
   findmnt -rn -S "${SHARED_TAG}" -T "${SHARED_MOUNT}" >/dev/null ||
     die "UTM shared directory is not mounted"

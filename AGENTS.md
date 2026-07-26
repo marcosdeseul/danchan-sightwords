@@ -22,6 +22,11 @@ Key rules:
 - Use a short, approved Alpacon Work Session for every human, Codex, or
   ad-hoc VM change and close it when the task is complete. The restricted
   GitHub API-token workflow is the only unattended exception.
+- Before requesting a Work Session with sudo, read
+  [Requesting agent Work Sessions with sudo patterns](docs/using-alpacon.md#requesting-agent-work-sessions-with-sudo-patterns).
+  Bind each raw privileged command through the actual `--sudo` option; a
+  description does not grant sudo access, and policy entries must not include a
+  `sudo` wrapper.
 - Do not close the running UTM console with its red window button: UTM warns
   that doing so kills the VM. Minimize or hide it instead, and use Alpacon for
   routine guest administration.

@@ -111,8 +111,8 @@ jobs:
           workspace-url: ${{ vars.ALPACON_WORKSPACE_URL }}
           api-token: ${{ secrets.ALPACON_API_TOKEN }}
           target: ${{ vars.ALPACON_TARGET_SERVER }}
-          username: root
-          script: /usr/local/sbin/sight-words-deploy check
+          username: ${{ vars.ALPACON_DEPLOY_USER }}
+          script: sudo -n /usr/local/sbin/sight-words-deploy check
 
       - name: Upload release archive
         uses: alpacax/alpacon-cp-action@fff727b7c434a93ce5fa9812a9e7aa3de9fc8296 # v1
@@ -125,7 +125,7 @@ jobs:
             ${{ steps.image.outputs.commit_path }}
           target-server: ${{ vars.ALPACON_TARGET_SERVER }}
           target-path: /var/tmp/sight-words-deploy/
-          username: root
+          username: ${{ vars.ALPACON_DEPLOY_USER }}
 
       - name: Deploy and verify release
         uses: alpacax/alpacon-websh-action@63872615d707c270fb55676dca59494eb8b0ffe1 # v1
@@ -133,5 +133,5 @@ jobs:
           workspace-url: ${{ vars.ALPACON_WORKSPACE_URL }}
           api-token: ${{ secrets.ALPACON_API_TOKEN }}
           target: ${{ vars.ALPACON_TARGET_SERVER }}
-          username: root
-          script: /usr/local/sbin/sight-words-deploy deploy
+          username: ${{ vars.ALPACON_DEPLOY_USER }}
+          script: sudo -n /usr/local/sbin/sight-words-deploy deploy
