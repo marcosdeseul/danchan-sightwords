@@ -1,0 +1,278 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+readonly DEPLOY_DIR=/opt/sight-words
+readonly ENV_FILE=${DEPLOY_DIR}/.env.production
+readonly COMPOSE_FILE=${DEPLOY_DIR}/compose.production.yaml
+readonly STAGING_DIR=/var/tmp/sight-words-deploy
+readonly STATE_DIR=/var/lib/sight-words-deploy
+readonly LOCK_FILE=/run/lock/sight-words-deploy.lock
+readonly BACKUP_SERVICE=sight-words-backup.service
+readonly PUBLIC_HEALTH_URL=https://words.marcokwak.com/api/health
+readonly APP_CONTAINER=sight-words-app-1
+readonly POSTGRES_CONTAINER=sight-words-postgres-1
+readonly CLOUDFLARED_CONTAINER=sight-words-cloudflared-1
+
+switched=0
+previous_image=
+archive_path=
+checksum_path=
+commit_path=
+
+log() {
+  printf '%s\n' "$*"
+}
+
+die() {
+  log "ERROR: $*" >&2
+  return 1
+}
+
+require_root() {
+  [[ ${EUID} -eq 0 ]] || die "run as root"
+}
+
+require_prerequisites() {
+  local command_name
+
+  for command_name in awk chmod chown curl date docker flock grep install mktemp mv rm sed sha256sum systemctl tr; do
+    command -v "${command_name}" >/dev/null || die "missing command: ${command_name}"
+  done
+
+  [[ -d ${DEPLOY_DIR} ]] || die "missing deployment directory: ${DEPLOY_DIR}"
+  [[ -f ${ENV_FILE} ]] || die "missing production environment file"
+  [[ -f ${COMPOSE_FILE} ]] || die "missing production Compose file"
+  [[ $(grep -c '^APP_IMAGE=' "${ENV_FILE}") -eq 1 ]] ||
+    die "production environment must contain exactly one APP_IMAGE line"
+  systemctl cat "${BACKUP_SERVICE}" >/dev/null ||
+    die "missing backup service: ${BACKUP_SERVICE}"
+}
+
+compose() {
+  docker compose \
+    --project-directory "${DEPLOY_DIR}" \
+    --env-file "${ENV_FILE}" \
+    -f "${COMPOSE_FILE}" \
+    --profile tunnel \
+    "$@"
+}
+
+current_image() {
+  sed -n 's/^APP_IMAGE=//p' "${ENV_FILE}"
+}
+
+set_app_image() {
+  local image_tag=$1
+  local temporary_file
+
+  [[ ${image_tag} =~ ^sight-words:[0-9a-f]{12}$ ]] ||
+    die "invalid application image tag"
+
+  temporary_file=$(mktemp "${DEPLOY_DIR}/.env.production.XXXXXX") || return 1
+  awk -v image="${image_tag}" '
+    /^APP_IMAGE=/ {
+      print "APP_IMAGE=" image
+      next
+    }
+    { print }
+  ' "${ENV_FILE}" >"${temporary_file}" || return 1
+
+  chmod --reference="${ENV_FILE}" "${temporary_file}" || return 1
+  chown --reference="${ENV_FILE}" "${temporary_file}" || return 1
+  mv "${temporary_file}" "${ENV_FILE}" || return 1
+}
+
+wait_for_healthy_container() {
+  local container_name=$1
+  local attempt
+  local health
+
+  for attempt in {1..18}; do
+    health=$(docker inspect --format '{{.State.Health.Status}}' "${container_name}" 2>/dev/null || true)
+    if [[ ${health} == healthy ]]; then
+      return 0
+    fi
+    sleep 5
+  done
+
+  die "${container_name} did not become healthy"
+}
+
+verify_stack() {
+  local expected_image=$1
+  local running_image
+
+  wait_for_healthy_container "${POSTGRES_CONTAINER}" || return 1
+  wait_for_healthy_container "${APP_CONTAINER}" || return 1
+
+  running_image=$(docker inspect --format '{{.Config.Image}}' "${APP_CONTAINER}") ||
+    return 1
+  [[ ${running_image} == "${expected_image}" ]] ||
+    {
+      die "application container is using ${running_image}, expected ${expected_image}"
+      return 1
+    }
+
+  [[ $(docker inspect --format '{{.State.Running}}' "${CLOUDFLARED_CONTAINER}") == true ]] ||
+    {
+      die "Cloudflared is not running"
+      return 1
+    }
+
+  docker exec "${APP_CONTAINER}" \
+    wget -qO- http://127.0.0.1:4173/api/health |
+    grep -Fqx '{"ok":true}' ||
+    {
+      die "private application health check failed"
+      return 1
+    }
+
+  curl --fail --silent --show-error "${PUBLIC_HEALTH_URL}" |
+    grep -Fqx '{"ok":true}' ||
+    {
+      die "public application health check failed"
+      return 1
+    }
+}
+
+run_backup() {
+  systemctl reset-failed "${BACKUP_SERVICE}" >/dev/null 2>&1 || true
+  systemctl start "${BACKUP_SERVICE}"
+  [[ $(systemctl show --property=Result --value "${BACKUP_SERVICE}") == success ]] ||
+    die "database backup did not complete successfully"
+}
+
+clean_staging_files() {
+  if [[ -n ${archive_path} && ${archive_path} == "${STAGING_DIR}/"* ]]; then
+    rm -f -- "${archive_path}"
+  fi
+  if [[ -n ${checksum_path} && ${checksum_path} == "${STAGING_DIR}/"* ]]; then
+    rm -f -- "${checksum_path}"
+  fi
+  if [[ -n ${commit_path} && ${commit_path} == "${STAGING_DIR}/"* ]]; then
+    rm -f -- "${commit_path}"
+  fi
+}
+
+record_success() {
+  local current_image=$1
+  local state_file
+
+  install -d -m 0700 "${STATE_DIR}"
+  state_file=$(mktemp "${STATE_DIR}/last-successful.XXXXXX")
+  {
+    printf 'CURRENT_IMAGE=%s\n' "${current_image}"
+    printf 'PREVIOUS_IMAGE=%s\n' "${previous_image}"
+    printf 'DEPLOYED_AT=%s\n' "$(date --iso-8601=seconds)"
+  } >"${state_file}"
+  chmod 0600 "${state_file}"
+  mv "${state_file}" "${STATE_DIR}/last-successful"
+}
+
+rollback() {
+  local failed_image=$1
+
+  trap - ERR
+  log "Deployment of ${failed_image} failed; restoring ${previous_image}."
+  set_app_image "${previous_image}" || return 1
+  compose up -d --no-build app cloudflared || return 1
+  verify_stack "${previous_image}" || return 1
+  log "Rollback to ${previous_image} verified."
+}
+
+on_error() {
+  local exit_code=$?
+  local failed_image=${1:-unknown}
+
+  if ((switched == 1)) && [[ ${previous_image} =~ ^sight-words:[0-9a-f]{12}$ ]]; then
+    if ! rollback "${failed_image}"; then
+      log "ERROR: automatic rollback failed; manual recovery is required." >&2
+    fi
+  fi
+
+  clean_staging_files
+  exit "${exit_code}"
+}
+
+check_environment() {
+  require_root
+  require_prerequisites
+  verify_stack "$(current_image)"
+  log "Production deployment prerequisites and health checks passed."
+}
+
+deploy_image() {
+  local commit_sha
+  local -a commit_lines
+  local expected_digest
+  local actual_digest
+  local image_tag
+  local platform
+
+  require_root
+  require_prerequisites
+
+  commit_path="${STAGING_DIR}/release.commit"
+  trap clean_staging_files EXIT
+  [[ -f ${commit_path} ]] || die "missing release commit manifest"
+  mapfile -t commit_lines <"${commit_path}"
+  ((${#commit_lines[@]} == 1)) || die "release commit manifest must contain one line"
+  commit_sha=${commit_lines[0]}
+  [[ ${commit_sha} =~ ^[0-9a-f]{12}$ ]] || die "invalid release commit"
+
+  archive_path="${STAGING_DIR}/sight-words-${commit_sha}.tar"
+  checksum_path="${archive_path}.sha256"
+  [[ -f ${archive_path} ]] || die "missing image archive"
+  [[ -f ${checksum_path} ]] || die "missing image checksum"
+
+  expected_digest=$(tr -d '\n' <"${checksum_path}")
+  [[ ${expected_digest} =~ ^[0-9a-f]{64}$ ]] || die "invalid expected checksum"
+  actual_digest=$(sha256sum "${archive_path}" | awk '{print $1}')
+  [[ ${actual_digest} == "${expected_digest}" ]] || die "image checksum mismatch"
+
+  image_tag="sight-words:${commit_sha}"
+  previous_image=$(current_image)
+  [[ ${previous_image} =~ ^sight-words:[0-9a-f]{12}$ ]] ||
+    die "current APP_IMAGE is not a rollback-safe commit tag"
+
+  run_backup
+  docker load --input "${archive_path}"
+  platform=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "${image_tag}")
+  [[ ${platform} == linux/arm64 ]] || die "image platform is ${platform}, expected linux/arm64"
+
+  trap 'on_error "'"${image_tag}"'"' ERR
+  set_app_image "${image_tag}"
+  switched=1
+  compose up -d --no-build app cloudflared
+  verify_stack "${image_tag}"
+  record_success "${image_tag}"
+  clean_staging_files
+  trap - EXIT
+  trap - ERR
+
+  log "Deployment of ${image_tag} completed successfully."
+}
+
+main() {
+  require_root
+  install -d -m 0700 "${STAGING_DIR}"
+  exec 9>"${LOCK_FILE}"
+  flock -n 9 || die "another deployment is already running"
+
+  case ${1:-} in
+    check)
+      (($# == 1)) || die "check does not accept arguments"
+      check_environment
+      ;;
+    deploy)
+      (($# == 1)) || die "deploy does not accept arguments"
+      deploy_image
+      ;;
+    *)
+      die "usage: sight-words-deploy check | deploy"
+      ;;
+  esac
+}
+
+main "$@"

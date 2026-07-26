@@ -8,6 +8,22 @@ to operate the host.
 
 Use Alpacon instead of enabling SSH for routine maintenance.
 
+## GitHub Actions automation exception
+
+The production GitHub Actions workflow uses a dedicated, expiring Alpacon API
+token. Token authentication is non-interactive and bypasses the Work Session
+requirement, so it is permitted only for the exact workflow documented in
+[Deploying with GitHub Actions](deploying-with-github-actions.md).
+
+That token must have deny-by-default server, file, and command ACLs. It may
+upload only versioned Sight Words archives to the deployment staging directory
+and run only the root-owned `sight-words-deploy` program. Store it only as the
+`ALPACON_API_TOKEN` secret in the protected GitHub `production` Environment,
+rotate it every 90 days, and revoke it immediately if exposure is suspected.
+
+All human, Codex, MCP, CLI, emergency, and other ad-hoc operations still use a
+short approved Work Session. Do not reuse the GitHub token locally.
+
 ## Local MCP connection
 
 Codex connects through the local Alpacon MCP server, started with `uvx`.
@@ -133,12 +149,15 @@ inspect or restart Alpamon, then return to a Work Session. See
 
 ## Deployment-specific access
 
-The VM does not need GitHub repository access for the initial deployment model.
-The Mac builds a Linux ARM64 application image, places its archive in the UTM
-shared folder, and the VM loads that archive during an approved Work Session.
+The VM does not need GitHub repository or registry access. Manual releases
+build on the Mac and transfer through the UTM shared folder. Automatic
+releases build on GitHub and transfer a versioned archive through the
+restricted Alpacon API-token path.
 
 For the exact build, transfer, deployment, verification, and rollback commands,
 read [Deploying Docker images to the UTM VM](deploying-image-archives.md).
+For automatic releases, read
+[Deploying with GitHub Actions](deploying-with-github-actions.md).
 For the access sequence used while replacing the whole guest, read the
 [environment rebuild runbook](rebuilding-the-utm-environment.md).
 

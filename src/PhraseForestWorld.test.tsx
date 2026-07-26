@@ -431,6 +431,38 @@ describe("Phrase Forest learning controls", () => {
 });
 
 describe("Phrase Forest world", () => {
+  test("routes an advanced phrase interaction through world completion", () => {
+    const forest = createForest();
+    const stage = forest.stages[0];
+    const directions = ["around", "over", "under"];
+
+    stage.practicePhrases.slice(0, 3).forEach((item, index) => {
+      item.interaction = {
+        kind: "route",
+        direction: directions[index],
+        landmark: "the tree",
+        landmarkSymbol: "🌳",
+      };
+    });
+
+    render(
+      <PhraseForestWorld
+        content={forest}
+        progress={createProgress(forest)}
+        sessionId="advanced-route-session"
+        speechNotice=""
+        speakText={() => true}
+        commitProgress={(next) => next}
+      />,
+    );
+
+    expect(screen.getByLabelText("Forest route choices")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", {
+      name: /Route option \d: A child holding a book/,
+    }));
+    expect(screen.getByRole("heading", { name: "Bridge piece placed!" })).toBeInTheDocument();
+  });
+
   test("falls back safely when saved stage and round pointers are stale", () => {
     const forest = createForest();
     const progress = createProgress(forest);

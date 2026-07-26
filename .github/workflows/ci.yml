@@ -2,26 +2,29 @@ name: CI
 
 on:
   pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
 
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   test:
     name: Test and build
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: ci-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: true
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Set up Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 22
           cache: npm
@@ -43,3 +46,92 @@ jobs:
 
       - name: Build application
         run: npm run build
+
+  deploy:
+    name: Deploy production
+    needs: test
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      vars.PRODUCTION_DEPLOY_ENABLED == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    concurrency:
+      group: sight-words-production
+      cancel-in-progress: false
+
+    steps:
+      - name: Check out exact release commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Set up ARM64 emulation
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+        with:
+          platforms: arm64
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build versioned ARM64 image archive
+        id: image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          commit_sha=${GITHUB_SHA:0:12}
+          output_directory="${RUNNER_TEMP}/sight-words-image"
+          ./scripts/build-ci-image-archive.sh "${commit_sha}" "${output_directory}"
+          {
+            echo "commit_sha=${commit_sha}"
+            echo "archive_path=${output_directory}/sight-words-${commit_sha}.tar"
+            echo "checksum_path=${output_directory}/sight-words-${commit_sha}.tar.sha256"
+            echo "commit_path=${output_directory}/release.commit"
+          } >>"${GITHUB_OUTPUT}"
+          printf '%s\n' "${commit_sha}" >"${output_directory}/release.commit"
+
+      - name: Retain release archive for recovery
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sight-words-${{ steps.image.outputs.commit_sha }}
+          path: |
+            ${{ steps.image.outputs.archive_path }}
+            ${{ steps.image.outputs.checksum_path }}
+            ${{ steps.image.outputs.commit_path }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Install Alpacon CLI
+        uses: alpacax/alpacon-setup-action@389dc63f5875a0ab33c2bdb88650b54404820486 # v1
+
+      - name: Verify production deployment prerequisites
+        uses: alpacax/alpacon-websh-action@63872615d707c270fb55676dca59494eb8b0ffe1 # v1
+        with:
+          workspace-url: ${{ vars.ALPACON_WORKSPACE_URL }}
+          api-token: ${{ secrets.ALPACON_API_TOKEN }}
+          target: ${{ vars.ALPACON_TARGET_SERVER }}
+          username: root
+          script: /usr/local/sbin/sight-words-deploy check
+
+      - name: Upload release archive
+        uses: alpacax/alpacon-cp-action@fff727b7c434a93ce5fa9812a9e7aa3de9fc8296 # v1
+        with:
+          workspace-url: ${{ vars.ALPACON_WORKSPACE_URL }}
+          api-token: ${{ secrets.ALPACON_API_TOKEN }}
+          source: |
+            ${{ steps.image.outputs.archive_path }}
+            ${{ steps.image.outputs.checksum_path }}
+            ${{ steps.image.outputs.commit_path }}
+          target-server: ${{ vars.ALPACON_TARGET_SERVER }}
+          target-path: /var/tmp/sight-words-deploy/
+          username: root
+
+      - name: Deploy and verify release
+        uses: alpacax/alpacon-websh-action@63872615d707c270fb55676dca59494eb8b0ffe1 # v1
+        with:
+          workspace-url: ${{ vars.ALPACON_WORKSPACE_URL }}
+          api-token: ${{ secrets.ALPACON_API_TOKEN }}
+          target: ${{ vars.ALPACON_TARGET_SERVER }}
+          username: root
+          script: /usr/local/sbin/sight-words-deploy deploy
