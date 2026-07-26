@@ -191,7 +191,9 @@ The workflow:
    14 days;
 5. authenticates the Alpacon CLI with the protected service token;
 6. submits the server-side `check` as a detached command and polls its job ID;
-7. uploads the archive, sidecar, and release manifest through `alpacon cp`;
+7. uploads the archive, sidecar, and release manifest through three separate
+   `alpacon cp` calls so the token needs only `uploaded_file:create`, not the
+   broader bulk-upload scope;
 8. submits `sight-words-deploy deploy` and polls its job ID.
 
 Detached execution is deliberate. The streaming WebSH action can remain open

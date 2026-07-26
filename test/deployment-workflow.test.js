@@ -110,7 +110,20 @@ test("production workflow uses the isolated non-root deployment account", () => 
     workflow,
     /alpacon login "\$\{ALPACON_WORKSPACE_URL\}" -t "\$\{ALPACON_API_TOKEN\}"/,
   );
-  assert.match(workflow, /alpacon cp \\\n\s+-u "\$\{ALPACON_DEPLOY_USER\}"/);
+  assert.equal(workflow.match(/alpacon cp \\/g)?.length, 3);
+  assert.match(
+    workflow,
+    /archive_path \}\}" \\\n\s+"\$\{ALPACON_TARGET_SERVER\}:\/var\/tmp\/sight-words-deploy\/"/,
+  );
+  assert.match(
+    workflow,
+    /checksum_path \}\}" \\\n\s+"\$\{ALPACON_TARGET_SERVER\}:\/var\/tmp\/sight-words-deploy\/"/,
+  );
+  assert.match(
+    workflow,
+    /commit_path \}\}" \\\n\s+"\$\{ALPACON_TARGET_SERVER\}:\/var\/tmp\/sight-words-deploy\/"/,
+  );
+  assert.doesNotMatch(workflow, /uploaded_file:(?:bulk|bulk_upload)/);
   assert.doesNotMatch(workflow, /alpacon-(?:websh|cp)-action/);
 });
 
