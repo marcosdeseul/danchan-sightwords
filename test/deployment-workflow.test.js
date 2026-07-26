@@ -166,6 +166,11 @@ exit 99
 test("production workflow uses the isolated non-root deployment account", () => {
   const workflow = fs.readFileSync(workflowPath, "utf8");
 
+  assert.match(
+    workflow,
+    /deploy:[\s\S]*?runs-on: ubuntu-24\.04-arm[\s\S]*?environment: production/,
+  );
+  assert.doesNotMatch(workflow, /docker\/setup-qemu-action/);
   assert.doesNotMatch(workflow, /username:\s+root/);
   assert.match(
     workflow,
