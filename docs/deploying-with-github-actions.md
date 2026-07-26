@@ -205,11 +205,14 @@ The workflow:
 
 Detached execution is deliberate. The streaming WebSH action can remain open
 after the server has already recorded a terminal command result. The polling
-wrapper treats Alpacon's documented “still running” response as non-terminal,
-then returns the remote command's output and exit status. It has a bounded
-ten-minute timeout and never uses `eval`. Polling with `alpacon exec logs`
-requires both the token scope and matching Application-role permission
-`command:read`; command submission alone requires only `command:create`.
+wrapper treats Alpacon's documented “still running” and “awaiting approval”
+responses as non-terminal, then returns only the remote command's terminal
+output and exit status. An approval request therefore cannot make the workflow
+report a successful deployment before the command runs. The wrapper has a
+bounded ten-minute timeout and never uses `eval`. Polling with
+`alpacon exec logs` requires both the token scope and matching Application-role
+permission `command:read`; command submission alone requires only
+`command:create`.
 
 All third-party actions are pinned to immutable commit SHAs.
 

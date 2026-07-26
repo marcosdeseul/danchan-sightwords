@@ -48,7 +48,8 @@ while ((SECONDS < deadline)); do
   command_status=$?
   set -e
 
-  if [[ ${command_output} == *"command is still running (status:"* ]]; then
+  if [[ ${command_output} == *"command is still running (status:"* ]] ||
+    [[ ${command_output} == *"command is awaiting approval (status:"* ]]; then
     sleep "${POLL_SECONDS}"
     continue
   fi
