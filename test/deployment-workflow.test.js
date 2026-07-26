@@ -44,7 +44,14 @@ test("replacement setup provisions the isolated upload account", () => {
   const setup = fs.readFileSync(replacementSetupPath, "utf8");
 
   assert.match(setup, /readonly DEPLOY_UPLOAD_USER=sightwordsdeploy/);
-  assert.match(setup, /useradd \\\n[\s\S]*--system \\\n[\s\S]*--user-group/);
+  assert.match(setup, /readonly DEPLOY_UPLOAD_MIN_UID=1000/);
+  assert.match(setup, /readonly DEPLOY_UPLOAD_MAX_UID=60000/);
+  assert.match(setup, /useradd \\\n\s+--user-group/);
+  assert.doesNotMatch(setup, /useradd \\\n\s+--system/);
+  assert.match(
+    setup,
+    /account_uid >= DEPLOY_UPLOAD_MIN_UID[\s\S]*account_uid <= DEPLOY_UPLOAD_MAX_UID/,
+  );
   assert.match(setup, /usermod --lock "\$\{DEPLOY_UPLOAD_USER\}"/);
   assert.match(
     setup,
