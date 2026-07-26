@@ -1,7 +1,9 @@
 "use strict";
 
 const assert = require("node:assert/strict");
+const childProcess = require("node:child_process");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 
@@ -18,30 +20,119 @@ const replacementSetupPath = path.join(
   "scripts",
   "setup-replacement-vm.sh",
 );
+const deploySudoersPath = path.join(
+  __dirname,
+  "..",
+  "ops",
+  "deploy",
+  "sight-words-github-sudoers",
+);
+const detachedExecPath = path.join(
+  __dirname,
+  "..",
+  "scripts",
+  "alpacon-exec-detached.sh",
+);
+
+function runDetachedExec(terminalStatus, terminalOutput) {
+  const mockDirectory = fs.mkdtempSync(
+    path.join(os.tmpdir(), "sight-words-alpacon-"),
+  );
+  const mockPath = path.join(mockDirectory, "alpacon");
+  const statePath = path.join(mockDirectory, "polled");
+  fs.writeFileSync(
+    mockPath,
+    `#!/usr/bin/env bash
+set -Eeuo pipefail
+if [[ " $* " == *" --output json exec --detach "* ]]; then
+  printf '{"job_id":"job-123"}\\n'
+  exit 0
+fi
+if [[ " $* " == *" exec logs job-123 "* ]]; then
+  if [[ ! -f "\${MOCK_STATE_PATH}" ]]; then
+    touch "\${MOCK_STATE_PATH}"
+    printf 'command is still running (status: verifying).\\n'
+    exit 0
+  fi
+  printf '%s\\n' "\${MOCK_TERMINAL_OUTPUT}"
+  exit "\${MOCK_TERMINAL_STATUS}"
+fi
+exit 99
+`,
+    { mode: 0o755 },
+  );
+
+  try {
+    return childProcess.spawnSync(
+      detachedExecPath,
+      ["sightwordsdeploy", "production", "sudo", "-n", "check"],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          MOCK_STATE_PATH: statePath,
+          MOCK_TERMINAL_OUTPUT: terminalOutput,
+          MOCK_TERMINAL_STATUS: String(terminalStatus),
+          PATH: `${mockDirectory}:${process.env.PATH}`,
+          SIGHT_WORDS_ALPACON_POLL_SECONDS: "0",
+          SIGHT_WORDS_ALPACON_TIMEOUT_SECONDS: "5",
+        },
+      },
+    );
+  } finally {
+    fs.rmSync(mockDirectory, { recursive: true, force: true });
+  }
+}
 
 test("production workflow uses the isolated non-root deployment account", () => {
   const workflow = fs.readFileSync(workflowPath, "utf8");
-  const deployUserReferences =
-    workflow.match(/username: \$\{\{ vars\.ALPACON_DEPLOY_USER \}\}/g) || [];
 
-  assert.equal(deployUserReferences.length, 3);
   assert.doesNotMatch(workflow, /username:\s+root/);
   assert.match(
     workflow,
-    /script: sudo -n \/usr\/local\/sbin\/sight-words-deploy check/,
+    /sudo -n \/usr\/local\/sbin\/sight-words-deploy check/,
   );
   assert.match(
     workflow,
-    /script: sudo -n \/usr\/local\/sbin\/sight-words-deploy deploy/,
+    /sudo -n \/usr\/local\/sbin\/sight-words-deploy deploy/,
   );
   assert.doesNotMatch(
     workflow,
-    /script: \/usr\/local\/sbin\/sight-words-deploy (?:check|deploy)/,
+    /(?:run|script): \/usr\/local\/sbin\/sight-words-deploy (?:check|deploy)/,
   );
+  assert.match(
+    workflow,
+    /alpacon login "\$\{ALPACON_WORKSPACE_URL\}" -t "\$\{ALPACON_API_TOKEN\}"/,
+  );
+  assert.match(workflow, /alpacon cp \\\n\s+-u "\$\{ALPACON_DEPLOY_USER\}"/);
+  assert.doesNotMatch(workflow, /alpacon-(?:websh|cp)-action/);
+});
+
+test("detached Alpacon execution polls terminal results without eval", () => {
+  const detachedExec = fs.readFileSync(detachedExecPath, "utf8");
+
+  assert.match(detachedExec, /alpacon --output json exec \\\n\s+--detach/);
+  assert.match(detachedExec, /jq -er '\.job_id/);
+  assert.match(detachedExec, /alpacon exec logs "\$\{job_id\}"/);
+  assert.match(detachedExec, /command is still running \(status:/);
+  assert.match(detachedExec, /exit "\$\{command_status\}"/);
+  assert.doesNotMatch(detachedExec, /\beval\b/);
+});
+
+test("detached Alpacon execution polls and returns remote status", () => {
+  const success = runDetachedExec(0, "remote check passed");
+  const failure = runDetachedExec(17, "remote check failed");
+
+  assert.equal(success.status, 0);
+  assert.match(success.stdout, /Alpacon command submitted: job-123/);
+  assert.match(success.stdout, /remote check passed/);
+  assert.equal(failure.status, 17);
+  assert.match(failure.stdout, /remote check failed/);
 });
 
 test("replacement setup provisions the isolated upload account", () => {
   const setup = fs.readFileSync(replacementSetupPath, "utf8");
+  const sudoers = fs.readFileSync(deploySudoersPath, "utf8");
 
   assert.match(setup, /readonly DEPLOY_UPLOAD_USER=sightwordsdeploy/);
   assert.match(setup, /readonly DEPLOY_UPLOAD_MIN_UID=1000/);
@@ -61,4 +152,19 @@ test("replacement setup provisions the isolated upload account", () => {
     setup,
     /install -d -o root -g root -m 0700 \/var\/lib\/sight-words-deploy/,
   );
+  assert.match(
+    setup,
+    /visudo -cf "\$\{DEPLOY_ASSET_DIR\}\/sight-words-github-sudoers"/,
+  );
+  assert.match(
+    setup,
+    /install -o root -g root -m 0440 \\\n\s+"\$\{DEPLOY_ASSET_DIR\}\/sight-words-github-sudoers" \\\n\s+"\$\{DEPLOY_SUDOERS_FILE\}"/,
+  );
+  assert.equal(
+    sudoers,
+    "sightwordsdeploy ALL=(root) NOPASSWD: " +
+      "/usr/local/sbin/sight-words-deploy check, " +
+      "/usr/local/sbin/sight-words-deploy deploy\n",
+  );
+  assert.doesNotMatch(sudoers, /\bALL\b\s*$/m);
 });
