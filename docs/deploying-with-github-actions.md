@@ -100,15 +100,18 @@ a service token named `github-actions-production`. Use a 90-day expiration and
 rotate it before expiry. Do not use a personal full-access token or the local
 MCP token.
 
-Grant only the minimum scopes needed to read the target server, upload a file,
-submit a remote command, and poll that command's terminal result:
-`server:read`, `uploaded_file:create`, `command:create`, and `command:read`.
+Grant only the minimum scopes needed to read the target server, create and
+complete a single-file upload, poll its transfer status, submit a remote
+command, and poll that command's terminal result: `server:read`,
+`uploaded_file:create`, `uploaded_file:upload`, `uploaded_file:status`,
+`command:create`, and `command:read`.
 The matching Application role needs an unscoped `command:read` permission
 because Alpacon validates token scopes against role permissions before applying
-the token's server and command ACLs. It also needs `command:sudo` scoped to the
-exact production server so Alpacon can pass the two sudo commands to the host.
-The token's one-server ACL and two exact command ACLs remain the effective
-resource boundary. Do not use `*` or resource-wide wildcards.
+the token's server and command ACLs. The role also needs the three
+`uploaded_file` permissions above and `command:sudo` scoped to the exact
+production server. The token's one-server, three-file, and two-command ACLs
+remain the effective resource boundary. Do not grant `uploaded_file:read`,
+`uploaded_file:bulk`, `uploaded_file:bulk_upload`, or a resource-wide wildcard.
 
 Configure the token's deny-by-default ACLs:
 
@@ -193,10 +196,11 @@ The workflow:
 5. authenticates the Alpacon CLI with the protected service token;
 6. submits the server-side `check` as a detached command and polls its job ID;
 7. uploads the archive, sidecar, and release manifest through three separate
-   `alpacon cp` calls so the token needs only `uploaded_file:create`, not the
-   broader bulk-upload scope; each remote destination is a fixed, full filename
-   matching one exact path ACL, avoiding wildcard-dependent service-token
-   authorization;
+   `alpacon cp` calls; Alpacon requires `uploaded_file:create`,
+   `uploaded_file:upload`, and `uploaded_file:status` for the single-file flow,
+   but not its broader bulk or history scopes. Each remote destination is a
+   fixed, full filename matching one exact path ACL, avoiding
+   wildcard-dependent service-token authorization;
 8. submits `sight-words-deploy deploy` and polls its job ID.
 
 Detached execution is deliberate. The streaming WebSH action can remain open

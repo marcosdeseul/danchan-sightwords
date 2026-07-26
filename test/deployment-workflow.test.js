@@ -148,7 +148,7 @@ test("deployment guide requires command read for detached polling", () => {
 
   assert.match(
     deploymentGuide,
-    /`server:read`, `uploaded_file:create`, `command:create`, and `command:read`/,
+    /`server:read`,\s+`uploaded_file:create`, `uploaded_file:upload`, `uploaded_file:status`,\s+`command:create`, and `command:read`/,
   );
   assert.match(
     deploymentGuide,
@@ -157,6 +157,10 @@ test("deployment guide requires command read for detached polling", () => {
   assert.match(
     deploymentGuide,
     /`alpacon exec logs`[\s\S]*`command:read`/,
+  );
+  assert.match(
+    deploymentGuide,
+    /Do not grant `uploaded_file:read`,\s+`uploaded_file:bulk`, `uploaded_file:bulk_upload`/,
   );
 });
 
