@@ -10,6 +10,7 @@ readonly DEPLOY_UPLOAD_USER=sightwordsdeploy
 readonly DEPLOY_UPLOAD_HOME=/var/lib/sightwordsdeploy
 readonly DEPLOY_UPLOAD_MIN_UID=1000
 readonly DEPLOY_UPLOAD_MAX_UID=60000
+readonly DEPLOY_SUDOERS_FILE=/etc/sudoers.d/sight-words-github-production
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
@@ -410,6 +411,9 @@ install_deployment_program() {
 
   [[ -f ${DEPLOY_ASSET_DIR}/sight-words-deploy ]] ||
     die "missing deployment asset: ${DEPLOY_ASSET_DIR}/sight-words-deploy"
+  [[ -f ${DEPLOY_ASSET_DIR}/sight-words-github-sudoers ]] ||
+    die "missing sudoers asset: ${DEPLOY_ASSET_DIR}/sight-words-github-sudoers"
+  visudo -cf "${DEPLOY_ASSET_DIR}/sight-words-github-sudoers"
 
   if id -u "${DEPLOY_UPLOAD_USER}" >/dev/null 2>&1; then
     account_uid=$(id -u "${DEPLOY_UPLOAD_USER}")
@@ -437,6 +441,10 @@ install_deployment_program() {
   install -m 0755 \
     "${DEPLOY_ASSET_DIR}/sight-words-deploy" \
     /usr/local/sbin/sight-words-deploy
+  install -o root -g root -m 0440 \
+    "${DEPLOY_ASSET_DIR}/sight-words-github-sudoers" \
+    "${DEPLOY_SUDOERS_FILE}"
+  visudo -cf "${DEPLOY_SUDOERS_FILE}"
   install -d \
     -o "${DEPLOY_UPLOAD_USER}" \
     -g "${DEPLOY_UPLOAD_USER}" \
@@ -459,7 +467,8 @@ print_deploy_dry_run() {
   - start and health-check the private application
   - install, enable, and manually test the version-controlled backup timer
   - create the locked, Alpacon-selectable sightwordsdeploy automation account
-  - install the root-owned deployment program and isolated staging/state paths
+  - install the root-owned deployment program, its two-command sudoers rule,
+    and isolated staging/state paths
   - leave Cloudflared stopped until the separate tunnel stage
 EOF
 }

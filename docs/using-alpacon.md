@@ -10,9 +10,10 @@ Use Alpacon instead of enabling SSH for routine maintenance.
 
 ## GitHub Actions automation exception
 
-The production GitHub Actions workflow uses a dedicated, expiring Alpacon API
-token. Token authentication is non-interactive and bypasses the Work Session
-requirement, so it is permitted only for the exact workflow documented in
+The production GitHub Actions workflow uses a dedicated Alpacon CI/CD
+Application and an expiring service token. Token authentication is
+non-interactive and bypasses the Work Session requirement, so it is permitted
+only for the exact workflow documented in
 [Deploying with GitHub Actions](deploying-with-github-actions.md).
 
 That token must have deny-by-default server, file, and command ACLs. It may
@@ -144,12 +145,12 @@ Never create a permanent sudo policy to bypass a missing session pattern. Close
 the Work Session after verification so its temporary policies expire, and
 switch the local CLI back to the user's previous workspace if it was changed.
 
-The restricted GitHub deployment token is the sole unattended exception. It
-uses the locked `sightwordsdeploy` account plus a long-lived sudo policy bound
-to the exact production server and only the raw `sight-words-deploy check` and
-`sight-words-deploy deploy` commands. Its token ACLs permit only the matching
-`sudo -n` commands and isolated upload paths. Do not reuse that policy for
-human, agent, or general-purpose automation.
+The restricted GitHub deployment service token is the sole unattended
+exception. It uses the locked `sightwordsdeploy` account plus the root-owned
+`/etc/sudoers.d/sight-words-github-production` entry, which grants only the raw
+`sight-words-deploy check` and `sight-words-deploy deploy` commands. Its token
+ACLs permit only the matching `sudo -n` commands and isolated upload paths. Do
+not reuse that host rule for human, agent, or general-purpose automation.
 
 ## Linux account and sudo rules
 

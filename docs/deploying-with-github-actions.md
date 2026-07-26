@@ -64,6 +64,15 @@ sudo install \
   -m 0755 \
   /mnt/utm/sight-words-recovery/ops/deploy/sight-words-deploy \
   /usr/local/sbin/sight-words-deploy
+sudo visudo -cf \
+  /mnt/utm/sight-words-recovery/ops/deploy/sight-words-github-sudoers
+sudo install \
+  -o root \
+  -g root \
+  -m 0440 \
+  /mnt/utm/sight-words-recovery/ops/deploy/sight-words-github-sudoers \
+  /etc/sudoers.d/sight-words-github-production
+sudo visudo -cf /etc/sudoers.d/sight-words-github-production
 
 sudo install -d -o sightwordsdeploy -g sightwordsdeploy -m 0700 \
   /var/lib/sightwordsdeploy \
@@ -79,16 +88,23 @@ Cloudflared, and the private and public health endpoints.
 
 Close the bootstrap Work Session after the check passes.
 
-## Alpacon automation token
+The installed sudoers entry grants `sightwordsdeploy` passwordless access only
+to the two argument-exact deployment commands. It does not grant a shell,
+general-purpose root, or any other command.
 
-Create a dedicated API token named `sight-words-github-production`. Use a
-90-day expiration and rotate it before expiry. Do not use a personal
-full-access token or the local MCP token.
+## Alpacon automation identity
+
+Create a CI/CD Application named `sight-words-github-production`, link its
+provisioning identity to the existing `sightwordsdeploy` system user, and issue
+a service token named `github-actions-production`. Use a 90-day expiration and
+rotate it before expiry. Do not use a personal full-access token or the local
+MCP token.
 
 Grant only the minimum scopes needed to read the target server, upload a file,
-and create a remote command. In the current Alpacon scope model these are the
-`server`, `uploaded_file`, and `command` resources with only their required
-read/create actions. Do not use `*` or resource-wide wildcards.
+and create a remote command: `server:read`, `uploaded_file:create`, and
+`command:create`. The Application role also needs `command:sudo` scoped to the
+exact production server so Alpacon can pass the two sudo commands to the host.
+Do not use `*` or resource-wide wildcards.
 
 Configure the token's deny-by-default ACLs:
 
@@ -100,19 +116,19 @@ Configure the token's deny-by-default ACLs:
 | Command | `sudo -n /usr/local/sbin/sight-words-deploy check`, username `sightwordsdeploy` |
 | Command | `sudo -n /usr/local/sbin/sight-words-deploy deploy`, username `sightwordsdeploy` |
 
-Direct root commands remain disabled. Create one automation-only passwordless
-sudo policy for the exact production server and the `sightwordsdeploy` user,
-running as root, that permits only these raw commands:
+Direct root commands remain disabled. The root-owned sudoers file installed
+during bootstrap is the automation-only passwordless exception and permits
+only these raw commands:
 
 ```text
 /usr/local/sbin/sight-words-deploy check
 /usr/local/sbin/sight-words-deploy deploy
 ```
 
-The token command ACL evaluates the full `sudo -n ...` command. The sudo policy
-evaluates the raw command after the wrapper. This long-lived, exact policy is
-the unattended GitHub exception; human and agent maintenance must continue to
-use temporary Work Session policies.
+The service-token command ACL evaluates the full `sudo -n ...` command, and
+the host sudoers entry evaluates the raw command after the wrapper. Both must
+match. This long-lived, exact rule is the unattended GitHub exception; human
+and agent maintenance must continue to use temporary Work Session policies.
 
 Do not add file-download access, other servers, other usernames, token
 management, shell wildcards, package management, Docker commands, or arbitrary
@@ -169,9 +185,16 @@ The workflow:
 3. exports the image archive and SHA-256 sidecar;
 4. retains the archive, sidecar, and release manifest as a GitHub artifact for
    14 days;
-5. runs the server-side `check`;
-6. uploads the archive, sidecar, and release manifest through Alpacon;
-7. invokes `sight-words-deploy deploy`.
+5. authenticates the Alpacon CLI with the protected service token;
+6. submits the server-side `check` as a detached command and polls its job ID;
+7. uploads the archive, sidecar, and release manifest through `alpacon cp`;
+8. submits `sight-words-deploy deploy` and polls its job ID.
+
+Detached execution is deliberate. The streaming WebSH action can remain open
+after the server has already recorded a terminal command result. The polling
+wrapper treats Alpacon's documented “still running” response as non-terminal,
+then returns the remote command's output and exit status. It has a bounded
+ten-minute timeout and never uses `eval`.
 
 All third-party actions are pinned to immutable commit SHAs.
 
