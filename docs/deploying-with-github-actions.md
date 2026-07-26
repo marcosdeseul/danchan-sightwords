@@ -189,7 +189,7 @@ The workflow:
 
 1. checks out the exact event commit;
 2. builds and inspects `sight-words:<12-character-commit>` for
-   `linux/arm64`;
+   `linux/arm64` on GitHub's native `ubuntu-24.04-arm` hosted runner;
 3. exports the image archive and SHA-256 sidecar;
 4. retains the archive, sidecar, and release manifest as a GitHub artifact for
    14 days;
@@ -223,6 +223,11 @@ Its bounded twenty-minute timeout prevents an indefinitely stalled production
 job.
 
 All third-party actions are pinned to immutable commit SHAs.
+
+The production job runs natively on ARM64. Do not add QEMU emulation back to
+this path: an emulated `npm ci` can terminate with an illegal instruction and
+leave BuildKit waiting until the job timeout. The native runner produces the
+same required `linux/arm64` image without executing build steps through QEMU.
 
 ## Server-side deployment and rollback
 
