@@ -113,11 +113,11 @@ test("production workflow uses the isolated non-root deployment account", () => 
   assert.equal(workflow.match(/alpacon cp \\/g)?.length, 3);
   assert.match(
     workflow,
-    /archive_path \}\}" \\\n\s+"\$\{ALPACON_TARGET_SERVER\}:\/var\/tmp\/sight-words-deploy\/sight-words-\$\{\{ steps\.image\.outputs\.commit_sha \}\}\.tar"/,
+    /archive_path \}\}" \\\n\s+"\$\{ALPACON_TARGET_SERVER\}:\/var\/tmp\/sight-words-deploy\/release\.tar"/,
   );
   assert.match(
     workflow,
-    /checksum_path \}\}" \\\n\s+"\$\{ALPACON_TARGET_SERVER\}:\/var\/tmp\/sight-words-deploy\/sight-words-\$\{\{ steps\.image\.outputs\.commit_sha \}\}\.tar\.sha256"/,
+    /checksum_path \}\}" \\\n\s+"\$\{ALPACON_TARGET_SERVER\}:\/var\/tmp\/sight-words-deploy\/release\.tar\.sha256"/,
   );
   assert.match(
     workflow,
@@ -127,6 +127,7 @@ test("production workflow uses the isolated non-root deployment account", () => 
     workflow,
     /"\$\{ALPACON_TARGET_SERVER\}:\/var\/tmp\/sight-words-deploy\/"/,
   );
+  assert.doesNotMatch(workflow, /\/var\/tmp\/sight-words-deploy\/[^"\n]*\*/);
   assert.doesNotMatch(workflow, /uploaded_file:(?:bulk|bulk_upload)/);
   assert.doesNotMatch(workflow, /alpacon-(?:websh|cp)-action/);
 });
