@@ -236,8 +236,8 @@ deploy_image() {
   commit_sha=${commit_lines[0]}
   [[ ${commit_sha} =~ ^[0-9a-f]{12}$ ]] || die "invalid release commit"
 
-  archive_path="${STAGING_DIR}/sight-words-${commit_sha}.tar"
-  checksum_path="${archive_path}.sha256"
+  archive_path="${STAGING_DIR}/release.tar"
+  checksum_path="${STAGING_DIR}/release.tar.sha256"
   [[ -f ${archive_path} ]] || die "missing image archive"
   [[ -f ${checksum_path} ]] || die "missing image checksum"
 

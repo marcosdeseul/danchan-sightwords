@@ -186,8 +186,8 @@ esac
 }
 
 function createArchive(fixture, commit = newCommit) {
-  const archive = path.join(fixture.stagingDir, `sight-words-${commit}.tar`);
-  const checksum = `${archive}.sha256`;
+  const archive = path.join(fixture.stagingDir, "release.tar");
+  const checksum = path.join(fixture.stagingDir, "release.tar.sha256");
   const commitPath = path.join(fixture.stagingDir, "release.commit");
   fs.writeFileSync(archive, `archive for ${commit}\n`);
   const digest = crypto.createHash("sha256").update(fs.readFileSync(archive)).digest("hex");

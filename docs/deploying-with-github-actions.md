@@ -115,7 +115,8 @@ Configure the token's deny-by-default ACLs:
 | ACL | Allowed value |
 | --- | --- |
 | Server | The exact connected and commissioned production server name |
-| File | Upload only, `/var/tmp/sight-words-deploy/sight-words-*.tar*`, username `sightwordsdeploy` |
+| File | Upload only, `/var/tmp/sight-words-deploy/release.tar`, username `sightwordsdeploy` |
+| File | Upload only, `/var/tmp/sight-words-deploy/release.tar.sha256`, username `sightwordsdeploy` |
 | File | Upload only, `/var/tmp/sight-words-deploy/release.commit`, username `sightwordsdeploy` |
 | Command | `sudo -n /usr/local/sbin/sight-words-deploy check`, username `sightwordsdeploy` |
 | Command | `sudo -n /usr/local/sbin/sight-words-deploy deploy`, username `sightwordsdeploy` |
@@ -193,8 +194,9 @@ The workflow:
 6. submits the server-side `check` as a detached command and polls its job ID;
 7. uploads the archive, sidecar, and release manifest through three separate
    `alpacon cp` calls so the token needs only `uploaded_file:create`, not the
-   broader bulk-upload scope; every destination includes the full filename so
-   it matches one of the token's two path-specific upload ACLs;
+   broader bulk-upload scope; each remote destination is a fixed, full filename
+   matching one exact path ACL, avoiding wildcard-dependent service-token
+   authorization;
 8. submits `sight-words-deploy deploy` and polls its job ID.
 
 Detached execution is deliberate. The streaming WebSH action can remain open
@@ -217,11 +219,12 @@ sight-words-deploy deploy
 ```
 
 The deploy command reads `release.commit`, requires exactly one 12-character
-commit hash, and derives the exact expected archive and checksum paths below
-the staging directory. The program refuses other tags, checksums, image
-platforms, current image formats, or concurrent deployments. Keeping the
-remote command argument-free also prevents a wildcard ACL from admitting shell
-metacharacters.
+commit hash, and reads the fixed `release.tar` and `release.tar.sha256` staging
+paths. The archive itself remains versioned in the GitHub recovery artifact,
+and the server still verifies its checksum and exact commit image tag before
+switching. The program refuses other tags, checksums, image platforms, current
+image formats, or concurrent deployments. Keeping the remote command
+argument-free also prevents command ACL bypasses through shell metacharacters.
 
 Before switching the app, it runs the existing validated PostgreSQL backup
 service. It then loads the image, changes only `APP_IMAGE`, starts the existing
