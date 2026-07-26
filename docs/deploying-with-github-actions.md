@@ -196,7 +196,8 @@ The workflow:
 5. authenticates the Alpacon CLI with the protected service token;
 6. submits the server-side `check` as a detached command and polls its job ID;
 7. uploads the archive, sidecar, and release manifest through three separate
-   `alpacon cp` calls; Alpacon requires `uploaded_file:create`,
+   `alpacon cp` calls wrapped in a bounded retry that honors Alpacon's exact
+   throttle interval; Alpacon requires `uploaded_file:create`,
    `uploaded_file:upload`, and `uploaded_file:status` for the single-file flow,
    but not its broader bulk or history scopes. Each remote destination is a
    fixed, full filename matching one exact path ACL, avoiding
@@ -214,6 +215,12 @@ token's rate limit, honors Alpacon's stated retry interval after throttling,
 and never uses `eval`. Polling with `alpacon exec logs` requires both the token
 scope and matching Application-role permission `command:read`; command
 submission alone requires only `command:create`.
+
+Uploads use the same fail-closed rate-limit rule. The wrapper retries only when
+Alpacon returns its exact “Request was throttled” response, sleeps for the
+reported interval, and otherwise returns the original `alpacon cp` failure.
+Its bounded twenty-minute timeout prevents an indefinitely stalled production
+job.
 
 All third-party actions are pinned to immutable commit SHAs.
 

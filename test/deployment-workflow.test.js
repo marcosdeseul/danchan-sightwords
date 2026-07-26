@@ -33,6 +33,12 @@ const detachedExecPath = path.join(
   "scripts",
   "alpacon-exec-detached.sh",
 );
+const copyWithBackoffPath = path.join(
+  __dirname,
+  "..",
+  "scripts",
+  "alpacon-cp-with-backoff.sh",
+);
 const deploymentGuidePath = path.join(
   __dirname,
   "..",
@@ -102,6 +108,61 @@ exit 99
   }
 }
 
+function runCopyWithBackoff(
+  terminalStatus,
+  terminalOutput,
+  {
+    initialOutput = "upload complete",
+    initialStatus = 0,
+    timeoutSeconds = 5,
+  } = {},
+) {
+  const mockDirectory = fs.mkdtempSync(
+    path.join(os.tmpdir(), "sight-words-alpacon-copy-"),
+  );
+  const mockPath = path.join(mockDirectory, "alpacon");
+  const statePath = path.join(mockDirectory, "copied");
+  fs.writeFileSync(
+    mockPath,
+    `#!/usr/bin/env bash
+set -Eeuo pipefail
+if [[ " $* " == *" cp -u sightwordsdeploy source.tar production:/release.tar "* ]]; then
+  if [[ ! -f "\${MOCK_STATE_PATH}" ]]; then
+    touch "\${MOCK_STATE_PATH}"
+    printf '%s\\n' "\${MOCK_INITIAL_OUTPUT}"
+    exit "\${MOCK_INITIAL_STATUS}"
+  fi
+  printf '%s\\n' "\${MOCK_TERMINAL_OUTPUT}"
+  exit "\${MOCK_TERMINAL_STATUS}"
+fi
+exit 99
+`,
+    { mode: 0o755 },
+  );
+
+  try {
+    return childProcess.spawnSync(
+      copyWithBackoffPath,
+      ["sightwordsdeploy", "source.tar", "production:/release.tar"],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          MOCK_INITIAL_OUTPUT: initialOutput,
+          MOCK_INITIAL_STATUS: String(initialStatus),
+          MOCK_STATE_PATH: statePath,
+          MOCK_TERMINAL_OUTPUT: terminalOutput,
+          MOCK_TERMINAL_STATUS: String(terminalStatus),
+          PATH: `${mockDirectory}:${process.env.PATH}`,
+          SIGHT_WORDS_ALPACON_UPLOAD_TIMEOUT_SECONDS: String(timeoutSeconds),
+        },
+      },
+    );
+  } finally {
+    fs.rmSync(mockDirectory, { recursive: true, force: true });
+  }
+}
+
 test("production workflow uses the isolated non-root deployment account", () => {
   const workflow = fs.readFileSync(workflowPath, "utf8");
 
@@ -122,7 +183,10 @@ test("production workflow uses the isolated non-root deployment account", () => 
     workflow,
     /alpacon login "\$\{ALPACON_WORKSPACE_URL\}" -t "\$\{ALPACON_API_TOKEN\}"/,
   );
-  assert.equal(workflow.match(/alpacon cp \\/g)?.length, 3);
+  assert.equal(
+    workflow.match(/\.\/scripts\/alpacon-cp-with-backoff\.sh \\/g)?.length,
+    3,
+  );
   assert.match(
     workflow,
     /archive_path \}\}" \\\n\s+"\$\{ALPACON_TARGET_SERVER\}:\/var\/tmp\/sight-words-deploy\/release\.tar"/,
@@ -221,6 +285,32 @@ test("detached Alpacon execution backs off after API throttling", () => {
 
   assert.equal(recovered.status, 0);
   assert.match(recovered.stdout, /remote result after throttle/);
+});
+
+test("Alpacon uploads retry only after an explicit throttle response", () => {
+  const copyWithBackoff = fs.readFileSync(copyWithBackoffPath, "utf8");
+  const recovered = runCopyWithBackoff(0, "upload complete", {
+    initialOutput:
+      "Request was throttled. Expected available in 0 seconds.",
+    initialStatus: 1,
+  });
+  const failure = runCopyWithBackoff(17, "must not be reached", {
+    initialOutput: "upload denied",
+    initialStatus: 17,
+  });
+
+  assert.match(copyWithBackoff, /alpacon cp/);
+  assert.match(
+    copyWithBackoff,
+    /Request\\ was\\ throttled\\\.\\ Expected\\ available\\ in/,
+  );
+  assert.match(copyWithBackoff, /SIGHT_WORDS_ALPACON_UPLOAD_TIMEOUT_SECONDS/);
+  assert.equal(recovered.status, 0);
+  assert.match(recovered.stdout, /upload complete/);
+  assert.match(recovered.stderr, /retrying in 0 seconds/);
+  assert.equal(failure.status, 17);
+  assert.match(failure.stderr, /upload denied/);
+  assert.doesNotMatch(failure.stdout, /must not be reached/);
 });
 
 test("replacement setup provisions the isolated upload account", () => {

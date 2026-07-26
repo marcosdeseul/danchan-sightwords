@@ -126,16 +126,16 @@ jobs:
           ALPACON_DEPLOY_USER: ${{ vars.ALPACON_DEPLOY_USER }}
           ALPACON_TARGET_SERVER: ${{ vars.ALPACON_TARGET_SERVER }}
         run: |
-          alpacon cp \
-            -u "${ALPACON_DEPLOY_USER}" \
+          ./scripts/alpacon-cp-with-backoff.sh \
+            "${ALPACON_DEPLOY_USER}" \
             "${{ steps.image.outputs.archive_path }}" \
             "${ALPACON_TARGET_SERVER}:/var/tmp/sight-words-deploy/release.tar"
-          alpacon cp \
-            -u "${ALPACON_DEPLOY_USER}" \
+          ./scripts/alpacon-cp-with-backoff.sh \
+            "${ALPACON_DEPLOY_USER}" \
             "${{ steps.image.outputs.checksum_path }}" \
             "${ALPACON_TARGET_SERVER}:/var/tmp/sight-words-deploy/release.tar.sha256"
-          alpacon cp \
-            -u "${ALPACON_DEPLOY_USER}" \
+          ./scripts/alpacon-cp-with-backoff.sh \
+            "${ALPACON_DEPLOY_USER}" \
             "${{ steps.image.outputs.commit_path }}" \
             "${ALPACON_TARGET_SERVER}:/var/tmp/sight-words-deploy/release.commit"
 
