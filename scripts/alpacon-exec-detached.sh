@@ -10,7 +10,7 @@ readonly DEPLOY_USERNAME=$1
 readonly TARGET_SERVER=$2
 shift 2
 
-readonly POLL_SECONDS=${SIGHT_WORDS_ALPACON_POLL_SECONDS:-2}
+readonly POLL_SECONDS=${SIGHT_WORDS_ALPACON_POLL_SECONDS:-10}
 readonly TIMEOUT_SECONDS=${SIGHT_WORDS_ALPACON_TIMEOUT_SECONDS:-600}
 
 [[ ${POLL_SECONDS} =~ ^[0-9]+$ ]] ||
@@ -51,6 +51,16 @@ while ((SECONDS < deadline)); do
   if [[ ${command_output} == *"command is still running (status:"* ]] ||
     [[ ${command_output} == *"command is awaiting approval (status:"* ]]; then
     sleep "${POLL_SECONDS}"
+    continue
+  fi
+
+  if [[ ${command_output} =~ Request\ was\ throttled\.\ Expected\ available\ in\ ([0-9]+)\ seconds\. ]]; then
+    retry_seconds=${BASH_REMATCH[1]}
+    remaining_seconds=$((deadline - SECONDS))
+    if ((retry_seconds >= remaining_seconds)); then
+      break
+    fi
+    sleep "${retry_seconds}"
     continue
   fi
 

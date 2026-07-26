@@ -45,6 +45,7 @@ function runDetachedExec(
   terminalOutput,
   {
     pendingOutput = "command is still running (status: verifying).",
+    pendingStatus = 0,
     repeatPending = false,
     timeoutSeconds = 5,
   } = {},
@@ -66,7 +67,7 @@ if [[ " $* " == *" exec logs job-123 "* ]]; then
   if [[ "\${MOCK_REPEAT_PENDING}" == "true" || ! -f "\${MOCK_STATE_PATH}" ]]; then
     touch "\${MOCK_STATE_PATH}"
     printf '%s\\n' "\${MOCK_PENDING_OUTPUT}"
-    exit 0
+    exit "\${MOCK_PENDING_STATUS}"
   fi
   printf '%s\\n' "\${MOCK_TERMINAL_OUTPUT}"
   exit "\${MOCK_TERMINAL_STATUS}"
@@ -85,6 +86,7 @@ exit 99
         env: {
           ...process.env,
           MOCK_PENDING_OUTPUT: pendingOutput,
+          MOCK_PENDING_STATUS: String(pendingStatus),
           MOCK_REPEAT_PENDING: String(repeatPending),
           MOCK_STATE_PATH: statePath,
           MOCK_TERMINAL_OUTPUT: terminalOutput,
@@ -150,6 +152,11 @@ test("detached Alpacon execution polls terminal results without eval", () => {
   assert.match(detachedExec, /alpacon exec logs "\$\{job_id\}"/);
   assert.match(detachedExec, /command is still running \(status:/);
   assert.match(detachedExec, /command is awaiting approval \(status:/);
+  assert.match(
+    detachedExec,
+    /Request\\ was\\ throttled\\\.\\ Expected\\ available\\ in/,
+  );
+  assert.match(detachedExec, /SIGHT_WORDS_ALPACON_POLL_SECONDS:-10/);
   assert.match(detachedExec, /exit "\$\{command_status\}"/);
   assert.doesNotMatch(detachedExec, /\beval\b/);
 });
@@ -203,6 +210,17 @@ test("detached Alpacon execution waits for command approval", () => {
   assert.equal(timedOut.status, 124);
   assert.doesNotMatch(timedOut.stdout, /must not be reached/);
   assert.match(timedOut.stderr, /Timed out waiting for Alpacon command job-123/);
+});
+
+test("detached Alpacon execution backs off after API throttling", () => {
+  const recovered = runDetachedExec(0, "remote result after throttle", {
+    pendingOutput:
+      "Error: failed to fetch command result: Request was throttled. Expected available in 0 seconds.",
+    pendingStatus: 1,
+  });
+
+  assert.equal(recovered.status, 0);
+  assert.match(recovered.stdout, /remote result after throttle/);
 });
 
 test("replacement setup provisions the isolated upload account", () => {

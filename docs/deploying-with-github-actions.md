@@ -209,10 +209,11 @@ wrapper treats Alpacon's documented “still running” and “awaiting approval
 responses as non-terminal, then returns only the remote command's terminal
 output and exit status. An approval request therefore cannot make the workflow
 report a successful deployment before the command runs. The wrapper has a
-bounded ten-minute timeout and never uses `eval`. Polling with
-`alpacon exec logs` requires both the token scope and matching Application-role
-permission `command:read`; command submission alone requires only
-`command:create`.
+bounded ten-minute timeout, polls at ten-second intervals to stay within the
+token's rate limit, honors Alpacon's stated retry interval after throttling,
+and never uses `eval`. Polling with `alpacon exec logs` requires both the token
+scope and matching Application-role permission `command:read`; command
+submission alone requires only `command:create`.
 
 All third-party actions are pinned to immutable commit SHAs.
 
