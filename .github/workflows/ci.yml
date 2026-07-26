@@ -129,7 +129,13 @@ jobs:
           alpacon cp \
             -u "${ALPACON_DEPLOY_USER}" \
             "${{ steps.image.outputs.archive_path }}" \
+            "${ALPACON_TARGET_SERVER}:/var/tmp/sight-words-deploy/"
+          alpacon cp \
+            -u "${ALPACON_DEPLOY_USER}" \
             "${{ steps.image.outputs.checksum_path }}" \
+            "${ALPACON_TARGET_SERVER}:/var/tmp/sight-words-deploy/"
+          alpacon cp \
+            -u "${ALPACON_DEPLOY_USER}" \
             "${{ steps.image.outputs.commit_path }}" \
             "${ALPACON_TARGET_SERVER}:/var/tmp/sight-words-deploy/"
 
