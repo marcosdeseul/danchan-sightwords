@@ -40,7 +40,15 @@ const deploymentGuidePath = path.join(
   "deploying-with-github-actions.md",
 );
 
-function runDetachedExec(terminalStatus, terminalOutput) {
+function runDetachedExec(
+  terminalStatus,
+  terminalOutput,
+  {
+    pendingOutput = "command is still running (status: verifying).",
+    repeatPending = false,
+    timeoutSeconds = 5,
+  } = {},
+) {
   const mockDirectory = fs.mkdtempSync(
     path.join(os.tmpdir(), "sight-words-alpacon-"),
   );
@@ -55,9 +63,9 @@ if [[ " $* " == *" --output json exec --detach "* ]]; then
   exit 0
 fi
 if [[ " $* " == *" exec logs job-123 "* ]]; then
-  if [[ ! -f "\${MOCK_STATE_PATH}" ]]; then
+  if [[ "\${MOCK_REPEAT_PENDING}" == "true" || ! -f "\${MOCK_STATE_PATH}" ]]; then
     touch "\${MOCK_STATE_PATH}"
-    printf 'command is still running (status: verifying).\\n'
+    printf '%s\\n' "\${MOCK_PENDING_OUTPUT}"
     exit 0
   fi
   printf '%s\\n' "\${MOCK_TERMINAL_OUTPUT}"
@@ -76,12 +84,14 @@ exit 99
         encoding: "utf8",
         env: {
           ...process.env,
+          MOCK_PENDING_OUTPUT: pendingOutput,
+          MOCK_REPEAT_PENDING: String(repeatPending),
           MOCK_STATE_PATH: statePath,
           MOCK_TERMINAL_OUTPUT: terminalOutput,
           MOCK_TERMINAL_STATUS: String(terminalStatus),
           PATH: `${mockDirectory}:${process.env.PATH}`,
           SIGHT_WORDS_ALPACON_POLL_SECONDS: "0",
-          SIGHT_WORDS_ALPACON_TIMEOUT_SECONDS: "5",
+          SIGHT_WORDS_ALPACON_TIMEOUT_SECONDS: String(timeoutSeconds),
         },
       },
     );
@@ -139,6 +149,7 @@ test("detached Alpacon execution polls terminal results without eval", () => {
   assert.match(detachedExec, /jq -er '\.job_id/);
   assert.match(detachedExec, /alpacon exec logs "\$\{job_id\}"/);
   assert.match(detachedExec, /command is still running \(status:/);
+  assert.match(detachedExec, /command is awaiting approval \(status:/);
   assert.match(detachedExec, /exit "\$\{command_status\}"/);
   assert.doesNotMatch(detachedExec, /\beval\b/);
 });
@@ -173,6 +184,25 @@ test("detached Alpacon execution polls and returns remote status", () => {
   assert.match(success.stdout, /remote check passed/);
   assert.equal(failure.status, 17);
   assert.match(failure.stdout, /remote check failed/);
+});
+
+test("detached Alpacon execution waits for command approval", () => {
+  const approved = runDetachedExec(0, "approved deploy passed", {
+    pendingOutput:
+      "command is awaiting approval (status: awaiting_approval).",
+  });
+  const timedOut = runDetachedExec(0, "must not be reached", {
+    pendingOutput:
+      "command is awaiting approval (status: awaiting_approval).",
+    repeatPending: true,
+    timeoutSeconds: 1,
+  });
+
+  assert.equal(approved.status, 0);
+  assert.match(approved.stdout, /approved deploy passed/);
+  assert.equal(timedOut.status, 124);
+  assert.doesNotMatch(timedOut.stdout, /must not be reached/);
+  assert.match(timedOut.stderr, /Timed out waiting for Alpacon command job-123/);
 });
 
 test("replacement setup provisions the isolated upload account", () => {
