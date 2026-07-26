@@ -101,10 +101,14 @@ rotate it before expiry. Do not use a personal full-access token or the local
 MCP token.
 
 Grant only the minimum scopes needed to read the target server, upload a file,
-and create a remote command: `server:read`, `uploaded_file:create`, and
-`command:create`. The Application role also needs `command:sudo` scoped to the
+submit a remote command, and poll that command's terminal result:
+`server:read`, `uploaded_file:create`, `command:create`, and `command:read`.
+The matching Application role needs an unscoped `command:read` permission
+because Alpacon validates token scopes against role permissions before applying
+the token's server and command ACLs. It also needs `command:sudo` scoped to the
 exact production server so Alpacon can pass the two sudo commands to the host.
-Do not use `*` or resource-wide wildcards.
+The token's one-server ACL and two exact command ACLs remain the effective
+resource boundary. Do not use `*` or resource-wide wildcards.
 
 Configure the token's deny-by-default ACLs:
 
@@ -194,7 +198,9 @@ Detached execution is deliberate. The streaming WebSH action can remain open
 after the server has already recorded a terminal command result. The polling
 wrapper treats Alpacon's documented “still running” response as non-terminal,
 then returns the remote command's output and exit status. It has a bounded
-ten-minute timeout and never uses `eval`.
+ten-minute timeout and never uses `eval`. Polling with `alpacon exec logs`
+requires both the token scope and matching Application-role permission
+`command:read`; command submission alone requires only `command:create`.
 
 All third-party actions are pinned to immutable commit SHAs.
 

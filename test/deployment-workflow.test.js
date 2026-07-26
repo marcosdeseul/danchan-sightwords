@@ -33,6 +33,12 @@ const detachedExecPath = path.join(
   "scripts",
   "alpacon-exec-detached.sh",
 );
+const deploymentGuidePath = path.join(
+  __dirname,
+  "..",
+  "docs",
+  "deploying-with-github-actions.md",
+);
 
 function runDetachedExec(terminalStatus, terminalOutput) {
   const mockDirectory = fs.mkdtempSync(
@@ -117,6 +123,23 @@ test("detached Alpacon execution polls terminal results without eval", () => {
   assert.match(detachedExec, /command is still running \(status:/);
   assert.match(detachedExec, /exit "\$\{command_status\}"/);
   assert.doesNotMatch(detachedExec, /\beval\b/);
+});
+
+test("deployment guide requires command read for detached polling", () => {
+  const deploymentGuide = fs.readFileSync(deploymentGuidePath, "utf8");
+
+  assert.match(
+    deploymentGuide,
+    /`server:read`, `uploaded_file:create`, `command:create`, and `command:read`/,
+  );
+  assert.match(
+    deploymentGuide,
+    /unscoped `command:read` permission[\s\S]*token's server and command ACLs/,
+  );
+  assert.match(
+    deploymentGuide,
+    /`alpacon exec logs`[\s\S]*`command:read`/,
+  );
 });
 
 test("detached Alpacon execution polls and returns remote status", () => {
