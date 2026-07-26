@@ -193,7 +193,8 @@ The workflow:
 6. submits the server-side `check` as a detached command and polls its job ID;
 7. uploads the archive, sidecar, and release manifest through three separate
    `alpacon cp` calls so the token needs only `uploaded_file:create`, not the
-   broader bulk-upload scope;
+   broader bulk-upload scope; every destination includes the full filename so
+   it matches one of the token's two path-specific upload ACLs;
 8. submits `sight-words-deploy deploy` and polls its job ID.
 
 Detached execution is deliberate. The streaming WebSH action can remain open
