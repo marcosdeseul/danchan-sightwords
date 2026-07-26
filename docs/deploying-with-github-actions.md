@@ -44,11 +44,13 @@ automatic deployment is enabled.
 
 Copy the committed deployment program to the UTM shared folder from a clean
 checkout, then install it, the locked upload account, and the private staging
-directories:
+directories. Create `sightwordsdeploy` in Ubuntu's regular UID range rather
+than with `useradd --system`: Alpacon accepts it as an execution identity only
+when its UID is between 1000 and 60000. The locked password, absent SSH keys,
+private home, and exact token and sudo policies keep it automation-only.
 
 ```bash
 sudo useradd \
-  --system \
   --user-group \
   --home-dir /var/lib/sightwordsdeploy \
   --create-home \

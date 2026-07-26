@@ -8,6 +8,8 @@ readonly SHARED_MOUNT=/mnt/utm
 readonly SHARED_TAG=share
 readonly DEPLOY_UPLOAD_USER=sightwordsdeploy
 readonly DEPLOY_UPLOAD_HOME=/var/lib/sightwordsdeploy
+readonly DEPLOY_UPLOAD_MIN_UID=1000
+readonly DEPLOY_UPLOAD_MAX_UID=60000
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
@@ -404,14 +406,18 @@ install_backup_units() {
 }
 
 install_deployment_program() {
-  local account_home account_shell passwd_entry
+  local account_home account_shell account_uid passwd_entry
 
   [[ -f ${DEPLOY_ASSET_DIR}/sight-words-deploy ]] ||
     die "missing deployment asset: ${DEPLOY_ASSET_DIR}/sight-words-deploy"
 
   if id -u "${DEPLOY_UPLOAD_USER}" >/dev/null 2>&1; then
+    account_uid=$(id -u "${DEPLOY_UPLOAD_USER}")
     passwd_entry=$(getent passwd "${DEPLOY_UPLOAD_USER}")
     IFS=: read -r _ _ _ _ _ account_home account_shell <<<"${passwd_entry}"
+    ((account_uid >= DEPLOY_UPLOAD_MIN_UID &&
+      account_uid <= DEPLOY_UPLOAD_MAX_UID)) ||
+      die "${DEPLOY_UPLOAD_USER} UID ${account_uid} is not Alpacon-selectable"
     [[ ${account_home} == "${DEPLOY_UPLOAD_HOME}" ]] ||
       die "${DEPLOY_UPLOAD_USER} has unexpected home ${account_home}"
     [[ ${account_shell} == /bin/bash ]] ||
@@ -420,7 +426,6 @@ install_deployment_program() {
       die "${DEPLOY_UPLOAD_USER} must use its private primary group"
   else
     useradd \
-      --system \
       --user-group \
       --home-dir "${DEPLOY_UPLOAD_HOME}" \
       --create-home \
@@ -453,7 +458,7 @@ print_deploy_dry_run() {
   - start PostgreSQL, explicitly restore the selected backup, and clear sessions
   - start and health-check the private application
   - install, enable, and manually test the version-controlled backup timer
-  - create the locked sightwordsdeploy automation account
+  - create the locked, Alpacon-selectable sightwordsdeploy automation account
   - install the root-owned deployment program and isolated staging/state paths
   - leave Cloudflared stopped until the separate tunnel stage
 EOF
