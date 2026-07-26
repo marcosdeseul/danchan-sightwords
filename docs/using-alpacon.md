@@ -92,6 +92,65 @@ Before a VM change:
 The session is an access boundary, not merely an audit label. It expires
 automatically and records the command history.
 
+## Requesting agent Work Sessions with sudo patterns
+
+Describing privileged commands in a Work Session's purpose or description does
+**not** grant permission to run them. Bind each required command as a
+session-scoped sudo pattern when creating the session.
+
+When an agent needs these patterns, use the Alpacon CLI to create an **agent**
+session. The MCP Work Session creation interface may request the `sudo` scope,
+but does not expose the CLI's `--sudo` pattern option. Do not substitute a
+CLI-created user session: it is not interchangeable with an agent session.
+
+Select the target workspace, then request only the exact commands needed:
+
+```bash
+alpacon workspace switch <workspace>
+
+alpacon work-session create \
+  --scope command \
+  --server <connected-and-commissioned-server> \
+  --expires-in 1h \
+  --purpose "<specific task and no-op boundaries>" \
+  --requester-type agent \
+  --sudo '<exact privileged command 1>' \
+  --sudo '<exact privileged command 2>' \
+  --sudo-reason '<why these commands are required>'
+```
+
+Each `--sudo` value is the command policy itself. It must **not** start with
+`sudo`, `sudo -S`, or `sudo -n`. For example, authorize
+`install -d -o root -g root -m 0700 /var/tmp/example`, then execute it through
+MCP as `sudo -S install -d -o root -g root -m 0700 /var/tmp/example` with one
+empty line on standard input. The wrapper is needed only at execution time for
+MCP's non-interactive transport; it is not part of the policy.
+
+Wait for human approval, then inspect the session. Run commands only when the
+status is `active` and the requested entries appear under `sudo_policies`.
+Entries under `proposed_sudo_policies`, or an empty `sudo_policies` list, are
+not authorization.
+
+If an exact command is denied with `SUDO_NO_WORKSESSION_POLICY`, add its raw
+command pattern to the existing agent session and obtain any required approval:
+
+```bash
+alpacon work-session update <session-id> \
+  --sudo '<new exact privileged command>' \
+  --sudo-reason '<why this additional command is required>'
+```
+
+Never create a permanent sudo policy to bypass a missing session pattern. Close
+the Work Session after verification so its temporary policies expire, and
+switch the local CLI back to the user's previous workspace if it was changed.
+
+The restricted GitHub deployment token is the sole unattended exception. It
+uses the locked `sightwordsdeploy` account plus a long-lived sudo policy bound
+to the exact production server and only the raw `sight-words-deploy check` and
+`sight-words-deploy deploy` commands. Its token ACLs permit only the matching
+`sudo -n` commands and isolated upload paths. Do not reuse that policy for
+human, agent, or general-purpose automation.
+
 ## Linux account and sudo rules
 
 Direct root commands are disabled for this workspace. Commands on the rebuilt
@@ -114,7 +173,8 @@ For a privileged operation:
    bypasses that flow and will fail.
 
 Do not create a broad, permanent passwordless-sudo policy to work around a
-missing session policy. The policy must end with the Work Session.
+missing Work Session policy. Work Session policies must end with their session;
+the exact GitHub deployment exception is documented separately above.
 
 If an MCP command returns `sudo: A terminal is required to authenticate`, first
 check whether the Work Session has an appropriate bound sudo policy, then

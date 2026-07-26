@@ -149,6 +149,23 @@ printf '{"ok":true}\\n'
   );
   writeExecutable(path.join(fakeBin, "chmod"), "#!/usr/bin/env bash\nexit 0\n");
   writeExecutable(path.join(fakeBin, "chown"), "#!/usr/bin/env bash\nexit 0\n");
+  writeExecutable(
+    path.join(fakeBin, "stat"),
+    `#!/usr/bin/env bash
+set -Eeuo pipefail
+case "\${2:-}" in
+  "%U:%G")
+    printf '%s\\n' "\${FAKE_STAGING_OWNERSHIP:-sightwordsdeploy:sightwordsdeploy}"
+    ;;
+  "%a")
+    printf '%s\\n' "\${FAKE_STAGING_MODE:-700}"
+    ;;
+  *)
+    exit 2
+    ;;
+esac
+`,
+  );
 
   return {
     root,
@@ -241,4 +258,26 @@ test("check performs read-only production health validation", () => {
   assert.match(result.stdout, /prerequisites and health checks passed/);
   assert.equal(fs.readFileSync(fixture.envFile, "utf8"), originalEnvironment);
   assert.doesNotMatch(fs.readFileSync(fixture.logFile, "utf8"), /systemctl start/);
+});
+
+test("check rejects an incorrectly owned staging directory", () => {
+  const fixture = createFixture();
+  const result = run(fixture, ["check"], {
+    FAKE_STAGING_OWNERSHIP: "root:root",
+  });
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /must be owned by sightwordsdeploy:sightwordsdeploy/);
+  assert.equal(fs.existsSync(fixture.logFile), false);
+});
+
+test("check rejects an overly broad staging-directory mode", () => {
+  const fixture = createFixture();
+  const result = run(fixture, ["check"], {
+    FAKE_STAGING_MODE: "770",
+  });
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /must have mode 0700/);
+  assert.equal(fs.existsSync(fixture.logFile), false);
 });
