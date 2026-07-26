@@ -13,9 +13,9 @@ import {
   cleanItemResults, cleanOrderedPrefix, cleanSessionIds, cleanStringIds,
   clampInteger, cloneStageProgress, phraseMissionIndexFromId, recordFrom, stableNumber,
 } from "./phraseForest/utils";
-
-export const PHRASE_MISSION_COUNT = 20; export const PHRASE_CHECKPOINT_START = 16; export const PHRASE_REQUIRED_CHECKPOINTS = 3;
-
+export const PHRASE_MISSION_COUNT = 20;
+export const PHRASE_CHECKPOINT_START = 16;
+export const PHRASE_REQUIRED_CHECKPOINTS = 3;
 export interface PhraseMission {
   id: string;
   index: number;
@@ -47,10 +47,9 @@ export interface PhraseCheckpointStatus {
 }
 
 const MISSION_ACTIVITIES: PhraseActivity[] = [
-  "match", "build", "match", "build", "match",
-  "build", "match", "build", "match", "build",
-  "match", "build", "match", "build", "match",
-  "build", "match", "build", "match", "match",
+  "match", "build", "match", "build", "match", "build", "match",
+  "build", "match", "build", "match", "build", "match",
+  "build", "match", "build", "match", "build", "match", "match",
 ];
 
 export function defaultPhraseForestProgress(
