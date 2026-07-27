@@ -18,6 +18,7 @@
     "test:backend": "node --test test/*.test.js",
     "test:frontend": "vitest run",
     "test:e2e": "playwright test",
+    "test:storybook": "playwright test -c playwright.storybook.config.ts",
     "coverage": "npm run coverage:backend && npm run coverage:frontend",
     "coverage:backend": "node --test --experimental-test-coverage --test-coverage-include=server/auth.js --test-coverage-include=server/content.js --test-coverage-include=server/progress.js --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 test/*.test.js",
     "coverage:frontend": "vitest run --coverage"
