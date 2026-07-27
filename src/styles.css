@@ -1213,6 +1213,10 @@ body.auth-required .game-layout {
   letter-spacing: 0.08em;
 }
 
+.phrase-meaning-choices .phrase-scene.is-symbol {
+  font-size: clamp(2.1rem, 3.5vw, 2.5rem);
+}
+
 .phrase-scene-symbol-row {
   display: inline-flex;
   align-items: center;
@@ -1285,9 +1289,9 @@ body.auth-required .game-layout {
 }
 
 .relation-on .phrase-scene-target,
-.relation-above .phrase-scene-target { top: 15%; }
+.relation-above .phrase-scene-target { top: 18%; }
 .relation-under .phrase-scene-target,
-.relation-below .phrase-scene-target { top: 88%; }
+.relation-below .phrase-scene-target { top: 82%; }
 .relation-near .phrase-scene-target,
 .relation-by .phrase-scene-target,
 .relation-beside .phrase-scene-target,
@@ -3431,6 +3435,14 @@ body.reward-reveal-is-open {
 
   .phrase-stage-tabs {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .phrase-meaning-choices .phrase-scene.is-symbol {
+    font-size: clamp(2.1rem, 7vw, 4.5rem);
+  }
+
+  .phrase-scene.world-stage-9 .phrase-scene-symbol-row {
+    gap: 0.04em;
   }
 }
 

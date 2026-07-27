@@ -44,6 +44,12 @@ jobs:
       - name: Run end-to-end browser tests
         run: npm run test:e2e
 
+      - name: Run Storybook browser tests
+        run: npm run test:storybook
+
+      - name: Build Storybook
+        run: npm run build:storybook
+
       - name: Build application
         run: npm run build
 

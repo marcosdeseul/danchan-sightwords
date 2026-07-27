@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { expectContainedElements } from "../helpers/containment";
 
 const { CONTENT_VERSION, PHRASE_FOREST, PUBLIC_CONTENT, STAGES } = require("../../server/content") as {
   CONTENT_VERSION: number;
@@ -134,6 +135,36 @@ test("renders the Stage 10 scene-choice activity", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: /Phrase Forest/ }).click();
   await expect(page.locator(".phrase-meaning-choices")).toBeVisible();
+});
+
+test("keeps dense Stage 6 scene choices inside tablet landscape boxes", async ({ page }) => {
+  const progress = progressFor(6);
+  progress.phraseForest.stages["6"].currentRoundIndex = 2;
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await mockAuthenticatedApi(page, progress);
+  await page.goto("/");
+  await page.getByRole("button", { name: /Phrase Forest/ }).click();
+
+  await expectContainedElements(page, {
+    name: "Stage 6 application scene choices",
+    boxSelector: ".phrase-meaning-choices .phrase-scene",
+    contentSelector: ".phrase-scene-symbol-row, .phrase-scene-symbol-row > span",
+    minimumBoxes: 3,
+  });
+});
+
+test("keeps three-symbol Stage 9 choices inside tablet landscape boxes", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await mockAuthenticatedApi(page, progressFor(9));
+  await page.goto("/");
+  await page.getByRole("button", { name: /Phrase Forest/ }).click();
+
+  await expectContainedElements(page, {
+    name: "Stage 9 application scene choices",
+    boxSelector: ".phrase-meaning-choices .phrase-scene",
+    contentSelector: ".phrase-scene-symbol-row, .phrase-scene-symbol-row > span",
+    minimumBoxes: 3,
+  });
 });
 
 test("renders every advanced Phrase Forest interaction", async ({ page }) => {
