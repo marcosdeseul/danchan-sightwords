@@ -10,7 +10,9 @@ readonly DEPLOY_UPLOAD_USER=sightwordsdeploy
 readonly DEPLOY_UPLOAD_HOME=/var/lib/sightwordsdeploy
 readonly DEPLOY_UPLOAD_MIN_UID=1000
 readonly DEPLOY_UPLOAD_MAX_UID=60000
-readonly DEPLOY_SUDOERS_FILE=/etc/sudoers.d/sight-words-github-production
+readonly LEGACY_DEPLOY_SUDOERS_FILE=/etc/sudoers.d/sight-words-github-production
+readonly DEPLOY_PATH_UNIT=/etc/systemd/system/sight-words-deploy.path
+readonly DEPLOY_SERVICE_UNIT=/etc/systemd/system/sight-words-deploy.service
 
 SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO_ROOT=$(cd -- "${SCRIPT_DIR}/.." && pwd)
@@ -407,13 +409,15 @@ install_backup_units() {
 }
 
 install_deployment_program() {
-  local account_home account_shell account_uid passwd_entry
+  local account_home account_shell account_uid passwd_entry required_asset
 
-  [[ -f ${DEPLOY_ASSET_DIR}/sight-words-deploy ]] ||
-    die "missing deployment asset: ${DEPLOY_ASSET_DIR}/sight-words-deploy"
-  [[ -f ${DEPLOY_ASSET_DIR}/sight-words-github-sudoers ]] ||
-    die "missing sudoers asset: ${DEPLOY_ASSET_DIR}/sight-words-github-sudoers"
-  visudo -cf "${DEPLOY_ASSET_DIR}/sight-words-github-sudoers"
+  for required_asset in \
+    sight-words-deploy \
+    sight-words-deploy.path \
+    sight-words-deploy.service; do
+    [[ -f ${DEPLOY_ASSET_DIR}/${required_asset} ]] ||
+      die "missing deployment asset: ${DEPLOY_ASSET_DIR}/${required_asset}"
+  done
 
   if id -u "${DEPLOY_UPLOAD_USER}" >/dev/null 2>&1; then
     account_uid=$(id -u "${DEPLOY_UPLOAD_USER}")
@@ -441,10 +445,12 @@ install_deployment_program() {
   install -m 0755 \
     "${DEPLOY_ASSET_DIR}/sight-words-deploy" \
     /usr/local/sbin/sight-words-deploy
-  install -o root -g root -m 0440 \
-    "${DEPLOY_ASSET_DIR}/sight-words-github-sudoers" \
-    "${DEPLOY_SUDOERS_FILE}"
-  visudo -cf "${DEPLOY_SUDOERS_FILE}"
+  install -o root -g root -m 0644 \
+    "${DEPLOY_ASSET_DIR}/sight-words-deploy.path" \
+    "${DEPLOY_PATH_UNIT}"
+  install -o root -g root -m 0644 \
+    "${DEPLOY_ASSET_DIR}/sight-words-deploy.service" \
+    "${DEPLOY_SERVICE_UNIT}"
   install -d \
     -o "${DEPLOY_UPLOAD_USER}" \
     -g "${DEPLOY_UPLOAD_USER}" \
@@ -452,6 +458,13 @@ install_deployment_program() {
     "${DEPLOY_UPLOAD_HOME}" \
     /var/tmp/sight-words-deploy
   install -d -o root -g root -m 0700 /var/lib/sight-words-deploy
+
+  systemd-analyze verify "${DEPLOY_PATH_UNIT}" "${DEPLOY_SERVICE_UNIT}"
+  rm -f "${LEGACY_DEPLOY_SUDOERS_FILE}"
+  visudo -c
+  systemctl daemon-reload
+  systemctl enable --now sight-words-deploy.path
+  systemctl is-active --quiet sight-words-deploy.path
 }
 
 print_deploy_dry_run() {
@@ -467,14 +480,15 @@ print_deploy_dry_run() {
   - start and health-check the private application
   - install, enable, and manually test the version-controlled backup timer
   - create the locked, Alpacon-selectable sightwordsdeploy automation account
-  - install the root-owned deployment program, its two-command sudoers rule,
-    and isolated staging/state paths
+  - install the root-owned deployment program and systemd upload trigger
+  - remove the obsolete GitHub sudoers rule
+  - create isolated staging/state paths and enable the path unit
   - leave Cloudflared stopped until the separate tunnel stage
 EOF
 }
 
 deploy_stage() {
-  local actual_sha architecture restore_path counts
+  local actual_sha architecture expected_commit restore_path counts revision
 
   [[ -n ${APP_IMAGE} ]] || die "deploy requires --app-image"
   [[ -n ${IMAGE_ARCHIVE} ]] || die "deploy requires --image-archive"
@@ -483,8 +497,9 @@ deploy_stage() {
     die "deploy requires --image-sha256 or --image-sha256-file"
   [[ -z ${IMAGE_SHA256} || -z ${IMAGE_SHA256_FILE} ]] ||
     die "use only one image checksum option"
-  [[ ${APP_IMAGE} =~ ^sight-words:[0-9a-f]{7,40}$ ]] ||
-    die "APP_IMAGE must be sight-words:<7-to-40-character Git commit>"
+  [[ ${APP_IMAGE} =~ ^sight-words:[0-9a-f]{12}$ ]] ||
+    die "APP_IMAGE must be sight-words:<12-character Git commit>"
+  expected_commit=${APP_IMAGE#sight-words:}
 
   if ${DRY_RUN}; then
     print_deploy_dry_run
@@ -522,6 +537,13 @@ deploy_stage() {
   )
   [[ ${architecture} == arm64 ]] ||
     die "loaded application image is ${architecture}, not arm64"
+  revision=$(
+    docker image inspect \
+      --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' \
+      "${APP_IMAGE}"
+  )
+  [[ ${revision} == "${expected_commit}" ]] ||
+    die "loaded application image revision does not match ${expected_commit}"
 
   compose config --quiet
   compose up -d postgres
@@ -649,7 +671,7 @@ verify_stage() {
   health=$(
     compose exec -T app wget -qO- http://127.0.0.1:4173/api/health
   )
-  [[ ${health} == '{"ok":true}' ]] ||
+  jq -e '.ok == true' <<<"${health}" >/dev/null ||
     die "private health check returned: ${health}"
   printf '%s\n' "${health}"
 

@@ -34,7 +34,9 @@ The VM is disposable only if these inputs exist outside its virtual disk:
 │       │   ├── sight-words-backup.service
 │       │   └── sight-words-backup.timer
 │       └── deploy/
-│           └── sight-words-deploy
+│           ├── sight-words-deploy
+│           ├── sight-words-deploy.path
+│           └── sight-words-deploy.service
 ├── sight-words-<git-commit>.tar
 ├── sight-words-<git-commit>.tar.sha256
 ├── sight-words-postgres-<timestamp>.dump
@@ -80,10 +82,11 @@ Those remain explicit trust-boundary steps. The `host` stage requires
 `--confirm-fresh-host`, while the destructive database operation requires
 `--confirm-restore` and an archive checksum.
 
-After recovery is verified, reinstall the automatic deployment program from
-the recovery bundle and run its read-only check through an approved Work
+After recovery is verified, reinstall the automatic deployment program and
+both systemd units from the recovery bundle. Validate the units, enable the
+path unit, and run the program's read-only check through an approved Work
 Session. Do not enable GitHub deployment until the replacement server name and
-Alpacon token server ACL have both been updated. See
+Alpacon token server/file ACLs have both been updated. See
 [Deploying with GitHub Actions](deploying-with-github-actions.md).
 
 Before a failure, refresh the recovery bundle on the Mac from a clean checkout:
@@ -97,6 +100,8 @@ rsync -a --delete \
   compose.production.yaml \
   scripts/setup-replacement-vm.sh \
   ops/deploy/sight-words-deploy \
+  ops/deploy/sight-words-deploy.path \
+  ops/deploy/sight-words-deploy.service \
   ops/backup/sight-words-backup \
   ops/backup/sight-words-backup.service \
   ops/backup/sight-words-backup.timer \
@@ -313,7 +318,8 @@ Confirm the app and PostgreSQL health checks pass and test from inside the
 application container:
 
 ```text
-GET http://127.0.0.1:4173/api/health -> {"ok":true}
+GET http://127.0.0.1:4173/api/health
+-> {"ok":true,"commit":"<12-character-commit>"}
 ```
 
 The absence of a host port is intentional. At this checkpoint, the application
@@ -385,11 +391,11 @@ Verify all of the following:
 | Host management | Alpamon is connected and commissioned. |
 | Shared storage | `/mnt/utm` is mounted read-write after a guest reboot. |
 | Database | PostgreSQL is healthy and expected data and migrations exist. |
-| Application | The private health endpoint returns `{"ok":true}`. |
+| Application | Private health returns `ok: true` and the selected commit. |
 | Backups | A manual backup succeeds, validates, and appears on macOS. |
 | Timer | The backup timer is enabled and active after reboot. |
 | Tunnel | Cloudflared registers connections and uses `unless-stopped`. |
-| Public route | `/` returns HTTP 200 and `/api/health` returns `{"ok":true}`. |
+| Public route | `/` returns HTTP 200 and health reports the selected commit. |
 | Access cleanup | User and agent Work Sessions are completed; temporary sudo policies expire. |
 
 During the July 2026 rebuild, the completed stack passed an end-to-end recovery

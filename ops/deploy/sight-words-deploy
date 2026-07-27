@@ -20,6 +20,8 @@ previous_image=
 archive_path=
 checksum_path=
 commit_path=
+ready_path=
+claim_dir=
 
 log() {
   printf '%s\n' "$*"
@@ -47,14 +49,28 @@ validate_staging_directory() {
     die "deployment staging directory must have mode 0700"
 }
 
+validate_state_directory() {
+  local mode ownership
+
+  [[ -d ${STATE_DIR} ]] ||
+    die "missing deployment state directory: ${STATE_DIR}"
+  ownership=$(stat --format '%U:%G' "${STATE_DIR}") || return 1
+  [[ ${ownership} == root:root ]] ||
+    die "deployment state directory must be owned by root:root"
+  mode=$(stat --format '%a' "${STATE_DIR}") || return 1
+  [[ ${mode} == 700 ]] ||
+    die "deployment state directory must have mode 0700"
+}
+
 require_prerequisites() {
   local command_name
 
-  for command_name in awk chmod chown curl date docker flock grep install mktemp mv rm sed sha256sum stat systemctl tr; do
+  for command_name in awk chmod chown cp curl date docker flock grep install jq mktemp mv rm sed sha256sum stat systemctl tr; do
     command -v "${command_name}" >/dev/null || die "missing command: ${command_name}"
   done
 
   validate_staging_directory
+  validate_state_directory
   [[ -d ${DEPLOY_DIR} ]] || die "missing deployment directory: ${DEPLOY_DIR}"
   [[ -f ${ENV_FILE} ]] || die "missing production environment file"
   [[ -f ${COMPOSE_FILE} ]] || die "missing production Compose file"
@@ -114,10 +130,28 @@ wait_for_healthy_container() {
   die "${container_name} did not become healthy"
 }
 
+health_matches() {
+  local response=$1
+  local expected_commit=$2
+  local require_commit=$3
+
+  if [[ ${require_commit} == true ]]; then
+    jq -e --arg commit "${expected_commit}" \
+      '.ok == true and .commit == $commit' <<<"${response}" >/dev/null
+  else
+    jq -e '.ok == true' <<<"${response}" >/dev/null
+  fi
+}
+
 verify_stack() {
   local expected_image=$1
+  local require_commit=${2:-false}
+  local expected_commit
+  local private_health
+  local public_health
   local running_image
 
+  expected_commit=${expected_image#sight-words:}
   wait_for_healthy_container "${POSTGRES_CONTAINER}" || return 1
   wait_for_healthy_container "${APP_CONTAINER}" || return 1
 
@@ -135,16 +169,25 @@ verify_stack() {
       return 1
     }
 
-  docker exec "${APP_CONTAINER}" \
-    wget -qO- http://127.0.0.1:4173/api/health |
-    grep -Fqx '{"ok":true}' ||
+  private_health=$(
+    docker exec "${APP_CONTAINER}" \
+      wget -qO- http://127.0.0.1:4173/api/health
+  ) || return 1
+  health_matches "${private_health}" "${expected_commit}" "${require_commit}" ||
     {
       die "private application health check failed"
       return 1
     }
 
-  curl --fail --silent --show-error "${PUBLIC_HEALTH_URL}" |
-    grep -Fqx '{"ok":true}' ||
+  public_health=$(
+    curl \
+      --fail \
+      --silent \
+      --show-error \
+      --header 'Cache-Control: no-cache' \
+      "${PUBLIC_HEALTH_URL}"
+  ) || return 1
+  health_matches "${public_health}" "${expected_commit}" "${require_commit}" ||
     {
       die "public application health check failed"
       return 1
@@ -158,23 +201,39 @@ run_backup() {
     die "database backup did not complete successfully"
 }
 
-clean_staging_files() {
-  if [[ -n ${archive_path} && ${archive_path} == "${STAGING_DIR}/"* ]]; then
-    rm -f -- "${archive_path}"
+clean_release_files() {
+  rm -f -- \
+    "${STAGING_DIR}/release.tar" \
+    "${STAGING_DIR}/release.tar.sha256" \
+    "${STAGING_DIR}/release.commit" \
+    "${STAGING_DIR}/release.ready"
+
+  if [[ -n ${claim_dir} && ${claim_dir} == "${STATE_DIR}/incoming."* ]]; then
+    rm -rf -- "${claim_dir}"
   fi
-  if [[ -n ${checksum_path} && ${checksum_path} == "${STAGING_DIR}/"* ]]; then
-    rm -f -- "${checksum_path}"
-  fi
-  if [[ -n ${commit_path} && ${commit_path} == "${STAGING_DIR}/"* ]]; then
-    rm -f -- "${commit_path}"
-  fi
+}
+
+record_attempt() {
+  local status=$1
+  local image=$2
+  local state_file
+
+  [[ ${status} == RUNNING || ${status} == SUCCESS || ${status} == FAILED ]] ||
+    die "invalid deployment status"
+  state_file=$(mktemp "${STATE_DIR}/last-attempt.XXXXXX")
+  {
+    printf 'STATUS=%s\n' "${status}"
+    printf 'IMAGE=%s\n' "${image}"
+    printf 'UPDATED_AT=%s\n' "$(date --iso-8601=seconds)"
+  } >"${state_file}"
+  chmod 0600 "${state_file}"
+  mv "${state_file}" "${STATE_DIR}/last-attempt"
 }
 
 record_success() {
   local current_image=$1
   local state_file
 
-  install -d -m 0700 "${STATE_DIR}"
   state_file=$(mktemp "${STATE_DIR}/last-successful.XXXXXX")
   {
     printf 'CURRENT_IMAGE=%s\n' "${current_image}"
@@ -192,7 +251,7 @@ rollback() {
   log "Deployment of ${failed_image} failed; restoring ${previous_image}."
   set_app_image "${previous_image}" || return 1
   compose up -d --no-build app cloudflared || return 1
-  verify_stack "${previous_image}" || return 1
+  verify_stack "${previous_image}" false || return 1
   log "Rollback to ${previous_image} verified."
 }
 
@@ -206,7 +265,8 @@ on_error() {
     fi
   fi
 
-  clean_staging_files
+  record_attempt FAILED "${failed_image}" || true
+  clean_release_files
   exit "${exit_code}"
 }
 
@@ -217,29 +277,72 @@ check_environment() {
   log "Production deployment prerequisites and health checks passed."
 }
 
+claim_release() {
+  local file_name
+  local source_path
+
+  ready_path="${STAGING_DIR}/release.ready"
+  [[ -f ${ready_path} && ! -L ${ready_path} ]] ||
+    die "release ready marker must be a regular file"
+
+  claim_dir=$(mktemp -d "${STATE_DIR}/incoming.XXXXXX")
+  chmod 0700 "${claim_dir}"
+  chown root:root "${claim_dir}"
+
+  mv -- "${ready_path}" "${claim_dir}/release.ready"
+  chown root:root "${claim_dir}/release.ready"
+  chmod 0600 "${claim_dir}/release.ready"
+
+  for file_name in release.tar release.tar.sha256 release.commit; do
+    source_path="${STAGING_DIR}/${file_name}"
+    [[ -f ${source_path} && ! -L ${source_path} ]] ||
+      die "${file_name} must be a regular file"
+    cp -- "${source_path}" "${claim_dir}/${file_name}"
+    chown root:root "${claim_dir}/${file_name}"
+    chmod 0600 "${claim_dir}/${file_name}"
+  done
+
+  rm -f -- \
+    "${STAGING_DIR}/release.tar" \
+    "${STAGING_DIR}/release.tar.sha256" \
+    "${STAGING_DIR}/release.commit"
+
+  archive_path="${claim_dir}/release.tar"
+  checksum_path="${claim_dir}/release.tar.sha256"
+  commit_path="${claim_dir}/release.commit"
+  ready_path="${claim_dir}/release.ready"
+}
+
 deploy_image() {
   local commit_sha
   local -a commit_lines
+  local -a ready_lines
   local expected_digest
   local actual_digest
   local image_tag
   local platform
+  local revision
 
   require_root
   require_prerequisites
 
-  commit_path="${STAGING_DIR}/release.commit"
-  trap clean_staging_files EXIT
-  [[ -f ${commit_path} ]] || die "missing release commit manifest"
+  ready_path="${STAGING_DIR}/release.ready"
+  if [[ ! -e ${ready_path} ]]; then
+    log "No pending release marker; nothing to deploy."
+    return 0
+  fi
+
+  trap clean_release_files EXIT
+  claim_release
+
   mapfile -t commit_lines <"${commit_path}"
   ((${#commit_lines[@]} == 1)) || die "release commit manifest must contain one line"
   commit_sha=${commit_lines[0]}
   [[ ${commit_sha} =~ ^[0-9a-f]{12}$ ]] || die "invalid release commit"
-
-  archive_path="${STAGING_DIR}/release.tar"
-  checksum_path="${STAGING_DIR}/release.tar.sha256"
-  [[ -f ${archive_path} ]] || die "missing image archive"
-  [[ -f ${checksum_path} ]] || die "missing image checksum"
+  mapfile -t ready_lines <"${ready_path}"
+  ((${#ready_lines[@]} == 1)) || die "release ready marker must contain one line"
+  [[ ${ready_lines[0]} == "${commit_sha}" ]] ||
+    die "release ready marker does not match release commit"
 
   expected_digest=$(tr -d '\n' <"${checksum_path}")
   [[ ${expected_digest} =~ ^[0-9a-f]{64}$ ]] || die "invalid expected checksum"
@@ -247,6 +350,8 @@ deploy_image() {
   [[ ${actual_digest} == "${expected_digest}" ]] || die "image checksum mismatch"
 
   image_tag="sight-words:${commit_sha}"
+  record_attempt RUNNING "${image_tag}"
+  trap 'on_error "'"${image_tag}"'"' ERR
   previous_image=$(current_image)
   [[ ${previous_image} =~ ^sight-words:[0-9a-f]{12}$ ]] ||
     die "current APP_IMAGE is not a rollback-safe commit tag"
@@ -255,14 +360,21 @@ deploy_image() {
   docker load --input "${archive_path}"
   platform=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "${image_tag}")
   [[ ${platform} == linux/arm64 ]] || die "image platform is ${platform}, expected linux/arm64"
+  revision=$(
+    docker image inspect \
+      --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' \
+      "${image_tag}"
+  )
+  [[ ${revision} == "${commit_sha}" ]] ||
+    die "image revision ${revision} does not match release commit ${commit_sha}"
 
-  trap 'on_error "'"${image_tag}"'"' ERR
   set_app_image "${image_tag}"
   switched=1
   compose up -d --no-build app cloudflared
-  verify_stack "${image_tag}"
+  verify_stack "${image_tag}" true
   record_success "${image_tag}"
-  clean_staging_files
+  record_attempt SUCCESS "${image_tag}"
+  clean_release_files
   trap - EXIT
   trap - ERR
 

@@ -23,16 +23,27 @@ checksum_path="${archive_path}.sha256"
 
 docker buildx build \
   --platform linux/arm64 \
+  --build-arg "SIGHT_WORDS_COMMIT=${commit_sha}" \
   --tag "${image_tag}" \
   --output "type=docker,dest=${archive_path}" \
   .
 
 docker load --input "${archive_path}" >/dev/null
 platform=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "${image_tag}")
+revision=$(
+  docker image inspect \
+    --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' \
+    "${image_tag}"
+)
 
 if [[ ${platform} != linux/arm64 ]]; then
   echo "Expected linux/arm64 image, found ${platform}." >&2
   exit 66
+fi
+
+if [[ ${revision} != "${commit_sha}" ]]; then
+  echo "Expected image revision ${commit_sha}, found ${revision}." >&2
+  exit 67
 fi
 
 sha256sum "${archive_path}" | awk '{print $1}' >"${checksum_path}"

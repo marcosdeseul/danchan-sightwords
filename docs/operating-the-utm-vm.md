@@ -12,8 +12,9 @@ Session. Do not enable SSH as a convenience path. See
 [Using Alpacon](using-alpacon.md) for the session and sudo rules.
 
 The restricted GitHub production workflow is the only unattended exception.
-It can upload an application archive and invoke the root-owned deployment
-program, but it cannot run general commands or transfer production data. See
+It can upload four exact release files as the locked deployment account; the
+final marker activates a root-owned systemd deployment service. The Application
+cannot run commands, use sudo, download files, or transfer production data. See
 [Deploying with GitHub Actions](deploying-with-github-actions.md).
 
 For reconstruction of a missing or unusable guest, follow the
@@ -273,5 +274,8 @@ Finally, verify the public route from outside the VM:
 https://words.marcokwak.com/api/health
 ```
 
-Service recovery brings processes back. Data recovery requires a validated
-database archive and an intentional restore procedure.
+Both responses must contain `ok: true`; release verification additionally
+requires the exact 12-character `commit`. Confirm
+`sight-words-deploy.path` is active after a reboot. Service recovery brings
+processes back. Data recovery requires a validated database archive and an
+intentional restore procedure.

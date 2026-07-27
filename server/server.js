@@ -22,12 +22,14 @@ const {
   sanitizeProgress,
 } = require("./progress");
 const { migrate } = require("./migrate");
+const { resolveReleaseCommit } = require("./release");
 
 const PORT = Number(process.env.PORT || 4173);
 const DIST_DIR = path.join(__dirname, "..", "dist");
 const PUBLIC_DIR = path.join(__dirname, "..", "public");
 const CLIENT_DIR = fs.existsSync(path.join(DIST_DIR, "index.html")) ? DIST_DIR : null;
 const IS_PRODUCTION = process.env.NODE_ENV === "production";
+const RELEASE_COMMIT = resolveReleaseCommit();
 
 function createApp() {
   const app = express();
@@ -63,7 +65,8 @@ function createApp() {
 
   app.get("/api/health", asyncHandler(async (req, res) => {
     await query("SELECT 1");
-    res.json({ ok: true });
+    res.set("Cache-Control", "no-store");
+    res.json({ ok: true, commit: RELEASE_COMMIT });
   }));
 
   app.get("/api/content", (req, res) => {

@@ -1,0 +1,17 @@
+[Unit]
+Description=Deploy a validated Sight Words release
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+ConditionPathExists=/var/tmp/sight-words-deploy/release.ready
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+UMask=0077
+ExecStart=/usr/local/sbin/sight-words-deploy deploy
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=full
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
