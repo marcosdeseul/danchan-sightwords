@@ -1,287 +1,238 @@
 # Deploying with GitHub Actions and Alpacon
 
-## Purpose
+## Purpose and security decision
 
-The production workflow automatically deploys a successfully tested commit
-after it reaches protected `main`. GitHub builds a versioned `linux/arm64`
-Docker archive, Alpacon transfers it to the VM, and a root-owned deployment
-program validates and switches the application.
+The production workflow deploys a successfully tested commit after it reaches
+protected `main`. GitHub builds a versioned `linux/arm64` Docker archive and
+uses a restricted Alpacon CI/CD Application to upload four exact files as the
+locked `sightwordsdeploy` account. A root-owned systemd path unit observes the
+final ready marker and runs the fixed deployment program.
 
-This is the only unattended VM-change path. API-token authentication is the
-deliberate CI/CD exception to the approved Work Session required for human,
-Codex, and other ad-hoc VM access.
+GitHub does not submit remote commands, use sudo, receive direct root access,
+or join the Docker group. This upload-trigger design replaces the earlier
+command-based prototype, whose exact deploy command remained in Alpacon's
+`awaiting_approval` state. That limitation and the Application IAM setup
+journey remain documented in
+[Configuring Alpacon Application IAM for GitHub Actions](configuring-alpacon-application-iam-for-github-actions.md).
 
-The manual Mac build and `/mnt/utm` archive workflow remains the recovery path.
-Do not remove it when changing CI.
+The GitHub path is the sole unattended VM-change exception. Human, Codex, and
+recovery work still requires short approved Work Sessions. Manual Mac-built
+archives under `/mnt/utm` remain the recovery path.
 
-## Architecture and trust boundaries
+## Trust boundaries
 
 ```text
 protected main
-└── GitHub-hosted Ubuntu runner
-    ├── test and build
-    ├── build linux/arm64 archive + SHA-256
-    ├── retain artifact for 14 days
-    └── Alpacon API token
-        ├── act only as the locked sightwordsdeploy account
-        ├── upload only to /var/tmp/sight-words-deploy/
-        └── sudo only /usr/local/sbin/sight-words-deploy
-            ├── validate archive and image
-            ├── create PostgreSQL backup
-            ├── change only APP_IMAGE
-            ├── verify private and public health
-            └── restore the previous image on failure
+└── GitHub-hosted ARM64 runner
+    ├── tests and production build
+    ├── sight-words:<12-character-commit>
+    ├── archive, checksum, commit, ready marker
+    └── Alpacon Application token
+        ├── one server
+        ├── sightwordsdeploy only
+        └── four exact upload paths
+            └── release.ready uploaded last
+                └── root-owned systemd path/service
+                    └── fixed sight-words-deploy program
+                        ├── root-owned input snapshot
+                        ├── backup and image validation
+                        ├── application switch
+                        ├── exact private/public commit health
+                        └── rollback on failure
 ```
 
-The workflow never receives the database password, session secret, Cloudflare
-token, PostgreSQL data, or a general-purpose VM credential. Those remain on
-the VM.
+The token cannot execute commands, download files, select another user or
+server, or upload outside the four paths. Production secrets and PostgreSQL
+data remain on the VM.
+
+Possession of the service token authorizes an application release through this
+fixed input protocol. Protect and rotate it accordingly.
 
 ## One-time VM bootstrap
 
-Bootstrap must happen through a short, approved Alpacon Work Session before
-automatic deployment is enabled.
+Bootstrap through a short approved Alpacon Work Session. Create
+`sightwordsdeploy` in Ubuntu's regular UID range so Alpacon can link it, but
+keep it automation-only:
 
-Copy the committed deployment program to the UTM shared folder from a clean
-checkout, then install it, the locked upload account, and the private staging
-directories. Create `sightwordsdeploy` in Ubuntu's regular UID range rather
-than with `useradd --system`: Alpacon accepts it as an execution identity only
-when its UID is between 1000 and 60000. The locked password, absent SSH keys,
-private home, and exact token and sudo policies keep it automation-only.
+- UID from 1000 through 60000;
+- locked password and no SSH keys;
+- private home;
+- no `sudo`, `docker`, or other privileged group;
+- ownership only of `/var/tmp/sight-words-deploy`, mode `0700`.
 
-```bash
-sudo useradd \
-  --user-group \
-  --home-dir /var/lib/sightwordsdeploy \
-  --create-home \
-  --shell /bin/bash \
-  sightwordsdeploy
-sudo usermod --lock sightwordsdeploy
+Keep `/var/lib/sight-words-deploy` and all installed deployment assets
+`root:root`; the state directory must have mode `0700`.
 
-sudo install \
-  -o root \
-  -g root \
-  -m 0755 \
-  /mnt/utm/sight-words-recovery/ops/deploy/sight-words-deploy \
-  /usr/local/sbin/sight-words-deploy
-sudo visudo -cf \
-  /mnt/utm/sight-words-recovery/ops/deploy/sight-words-github-sudoers
-sudo install \
-  -o root \
-  -g root \
-  -m 0440 \
-  /mnt/utm/sight-words-recovery/ops/deploy/sight-words-github-sudoers \
-  /etc/sudoers.d/sight-words-github-production
-sudo visudo -cf /etc/sudoers.d/sight-words-github-production
-
-sudo install -d -o sightwordsdeploy -g sightwordsdeploy -m 0700 \
-  /var/lib/sightwordsdeploy \
-  /var/tmp/sight-words-deploy
-sudo install -d -o root -g root -m 0700 /var/lib/sight-words-deploy
-
-sudo /usr/local/sbin/sight-words-deploy check
-```
-
-The `check` command is read-only. It validates Docker, Compose, the backup
-service, production paths, the loaded application image, PostgreSQL,
-Cloudflared, and the private and public health endpoints.
-
-Close the bootstrap Work Session after the check passes.
-
-The installed sudoers entry grants `sightwordsdeploy` passwordless access only
-to the two argument-exact deployment commands. It does not grant a shell,
-general-purpose root, or any other command.
-
-## Alpacon automation identity
-
-Create a CI/CD Application named `sight-words-github-production`, link its
-provisioning identity to the existing `sightwordsdeploy` system user, and issue
-a service token named `github-actions-production`. Use a 90-day expiration and
-rotate it before expiry. Do not use a personal full-access token or the local
-MCP token.
-
-Grant only the minimum scopes needed to read the target server, create and
-complete a single-file upload, poll its transfer status, submit a remote
-command, and poll that command's terminal result: `server:read`,
-`uploaded_file:create`, `uploaded_file:upload`, `uploaded_file:status`,
-`command:create`, and `command:read`.
-The matching Application role needs an unscoped `command:read` permission
-because Alpacon validates token scopes against role permissions before applying
-the token's server and command ACLs. The role also needs the three
-`uploaded_file` permissions above and `command:sudo` scoped to the exact
-production server. The token's one-server, three-file, and two-command ACLs
-remain the effective resource boundary. Do not grant `uploaded_file:read`,
-`uploaded_file:bulk`, `uploaded_file:bulk_upload`, or a resource-wide wildcard.
-
-Configure the token's deny-by-default ACLs:
-
-| ACL | Allowed value |
-| --- | --- |
-| Server | The exact connected and commissioned production server name |
-| File | Upload only, `/var/tmp/sight-words-deploy/release.tar`, username `sightwordsdeploy` |
-| File | Upload only, `/var/tmp/sight-words-deploy/release.tar.sha256`, username `sightwordsdeploy` |
-| File | Upload only, `/var/tmp/sight-words-deploy/release.commit`, username `sightwordsdeploy` |
-| Command | `sudo -n /usr/local/sbin/sight-words-deploy check`, username `sightwordsdeploy` |
-| Command | `sudo -n /usr/local/sbin/sight-words-deploy deploy`, username `sightwordsdeploy` |
-
-Direct root commands remain disabled. The root-owned sudoers file installed
-during bootstrap is the automation-only passwordless exception and permits
-only these raw commands:
+Install these version-controlled assets:
 
 ```text
-/usr/local/sbin/sight-words-deploy check
+/usr/local/sbin/sight-words-deploy
+/etc/systemd/system/sight-words-deploy.path
+/etc/systemd/system/sight-words-deploy.service
+```
+
+Validate both units with `systemd-analyze verify`, reload systemd, and enable
+only `sight-words-deploy.path`. The path unit uses:
+
+```text
+PathChanged=/var/tmp/sight-words-deploy/release.ready
+```
+
+The root oneshot service has a `ConditionPathExists` guard and runs only:
+
+```text
 /usr/local/sbin/sight-words-deploy deploy
 ```
 
-The service-token command ACL evaluates the full `sudo -n ...` command, and
-the host sudoers entry evaluates the raw command after the wrapper. Both must
-match. This long-lived, exact rule is the unattended GitHub exception; human
-and agent maintenance must continue to use temporary Work Session policies.
+Do not enable the service directly. Do not set `PrivateTmp=true`: it would hide
+the `/var/tmp` staging path from the service. The committed unit instead uses
+compatible hardening for the Docker socket, network health checks, production
+directory, and backup service.
 
-Do not add file-download access, other servers, other usernames, token
-management, shell wildcards, package management, Docker commands, or arbitrary
-root commands. If Alpacon reports a missing internal transport scope, add only
-the named scope from that denial and update this runbook.
+Remove `/etc/sudoers.d/sight-words-github-production` after installing the
+trigger. It belonged to the unsuccessful command-based prototype and is no
+longer part of the production design.
 
-Before enabling deployment, prove that the two allowed commands work and that
-an unrelated command and an upload outside the staging path are denied. Review
-the token's activity log after the first deployment.
+For a live VM change, stage checksummed assets at fixed paths, then request the
+actual raw privileged commands through `--sudo` on the agent Work Session.
+The policy values do not contain a `sudo` wrapper. See
+[Using Alpacon](using-alpacon.md#requesting-agent-work-sessions-with-sudo-patterns).
+
+## Application IAM and token ACLs
+
+Create or retain the CI/CD Application `sight-words-github-production`, link it
+to `sightwordsdeploy` on the exact production server, and issue the
+`github-actions-production` service token with a 90-day lifetime.
+
+The Application role and token need only `server:read`,
+`uploaded_file:create`, `uploaded_file:upload`, and `uploaded_file:status`.
+
+Configure one allowed server and these four Upload rules, all with Username
+`sightwordsdeploy`:
+
+| Path | Purpose |
+| --- | --- |
+| `/var/tmp/sight-words-deploy/release.tar` | Docker image archive |
+| `/var/tmp/sight-words-deploy/release.tar.sha256` | Archive checksum |
+| `/var/tmp/sight-words-deploy/release.commit` | Expected 12-character commit |
+| `/var/tmp/sight-words-deploy/release.ready` | Matching activation marker |
+
+Do not grant any `command:*`, sudo, terminal, download, bulk upload, token
+management, wildcard path, other server, or other username permission. Remove
+the two obsolete `sudo -n ...` command ACLs from existing tokens.
 
 ## GitHub configuration
 
-Create a GitHub Environment named `production`:
+Use the protected `production` Environment, restricted to `main`, for:
 
-- deployment branch: `main` only;
-- required reviewers: none;
-- secret: `ALPACON_API_TOKEN`;
-- variables:
-  - `ALPACON_WORKSPACE_URL`;
-  - `ALPACON_TARGET_SERVER`;
-  - `ALPACON_DEPLOY_USER`, set to `sightwordsdeploy`.
+- secret `ALPACON_API_TOKEN`;
+- variable `ALPACON_WORKSPACE_URL`;
+- variable `ALPACON_TARGET_SERVER`;
+- variable `ALPACON_DEPLOY_USER=sightwordsdeploy`.
 
-Create the repository variable `PRODUCTION_DEPLOY_ENABLED`. Leave it absent or
-set to `false` during bootstrap.
+The repository-level `PRODUCTION_DEPLOY_ENABLED` variable is the only release
+gate. Keep it `false` during bootstrap and proof. Do not create a duplicate
+Environment-level gate because Environment variables are not available to the
+job-level condition.
 
-Protect `main` with these rules:
+Protect `main` from direct/force pushes and require the `Test and build` check.
 
-- changes must arrive through a pull request;
-- the `Test and build` check must pass;
-- direct and force pushes are blocked;
-- branch deletion is blocked;
-- no approval count is required for the single-maintainer workflow.
+## Workflow and release protocol
 
-The repository is public. The Alpacon ACLs are the final containment boundary
-if workflow code is changed maliciously, so never broaden them for
-convenience.
+The deploy job runs on GitHub's native `ubuntu-24.04-arm` runner only for
+`main`, after tests pass, and when either:
 
-## Workflow behavior
+- the run is a manual `workflow_dispatch`; or
+- repository variable `PRODUCTION_DEPLOY_ENABLED` is `true`.
 
-`.github/workflows/ci.yml` runs tests for pull requests and `main`. The
-production job runs only for `main`, only after tests pass, and only when:
+Deployments are serialized and never cancelled by a later merge.
 
-- it was started manually with `workflow_dispatch`; or
-- `PRODUCTION_DEPLOY_ENABLED` equals `true`.
-
-Production deployments are serialized and an active deployment is never
-cancelled by a later merge.
-
-The workflow:
+The job:
 
 1. checks out the exact event commit;
-2. builds and inspects `sight-words:<12-character-commit>` for
-   `linux/arm64` on GitHub's native `ubuntu-24.04-arm` hosted runner;
-3. exports the image archive and SHA-256 sidecar;
-4. retains the archive, sidecar, and release manifest as a GitHub artifact for
-   14 days;
-5. authenticates the Alpacon CLI with the protected service token;
-6. submits the server-side `check` as a detached command and polls its job ID;
-7. uploads the archive, sidecar, and release manifest through three separate
-   `alpacon cp` calls wrapped in a bounded retry that honors Alpacon's exact
-   throttle interval; Alpacon requires `uploaded_file:create`,
-   `uploaded_file:upload`, and `uploaded_file:status` for the single-file flow,
-   but not its broader bulk or history scopes. Each remote destination is a
-   fixed, full filename matching one exact path ACL, avoiding
-   wildcard-dependent service-token authorization;
-8. submits `sight-words-deploy deploy` and polls its job ID.
+2. builds and inspects `sight-words:<12-character-commit>` for `linux/arm64`;
+3. embeds that commit in `SIGHT_WORDS_COMMIT` and the OCI revision label;
+4. exports the archive and checksum;
+5. writes matching one-line `release.commit` and `release.ready` files;
+6. retains all four files as a 14-day GitHub artifact;
+7. confirms the current routed health endpoint reports `ok: true`;
+8. authenticates with the protected Application service token;
+9. uploads archive, checksum, and commit to their exact paths;
+10. uploads `release.ready` last, activating the path unit;
+11. polls routed health for up to ten minutes until both `ok: true` and the
+    exact expected commit are present.
 
-Detached execution is deliberate. The streaming WebSH action can remain open
-after the server has already recorded a terminal command result. The polling
-wrapper treats Alpacon's documented “still running” and “awaiting approval”
-responses as non-terminal, then returns only the remote command's terminal
-output and exit status. An approval request therefore cannot make the workflow
-report a successful deployment before the command runs. The wrapper has a
-bounded ten-minute timeout, polls at ten-second intervals to stay within the
-token's rate limit, honors Alpacon's stated retry interval after throttling,
-and never uses `eval`. Polling with `alpacon exec logs` requires both the token
-scope and matching Application-role permission `command:read`; command
-submission alone requires only `command:create`.
+Every upload uses the bounded throttle-aware wrapper. It retries only Alpacon's
+explicit throttle response and fails closed on every other error.
 
-Uploads use the same fail-closed rate-limit rule. The wrapper retries only when
-Alpacon returns its exact “Request was throttled” response, sleeps for the
-reported interval, and otherwise returns the original `alpacon cp` failure.
-Its bounded twenty-minute timeout prevents an indefinitely stalled production
-job.
+`/api/health` returns:
 
-All third-party actions are pinned to immutable commit SHAs.
-
-The production job runs natively on ARM64. Do not add QEMU emulation back to
-this path: an emulated `npm ci` can terminate with an illegal instruction and
-leave BuildKit waiting until the job timeout. The native runner produces the
-same required `linux/arm64` image without executing build steps through QEMU.
-
-## Server-side deployment and rollback
-
-`sight-words-deploy` accepts only these exact interfaces:
-
-```text
-sight-words-deploy check
-sight-words-deploy deploy
+```json
+{"ok":true,"commit":"012345abcdef"}
 ```
 
-The deploy command reads `release.commit`, requires exactly one 12-character
-commit hash, and reads the fixed `release.tar` and `release.tar.sha256` staging
-paths. The archive itself remains versioned in the GitHub recovery artifact,
-and the server still verifies its checksum and exact commit image tag before
-switching. The program refuses other tags, checksums, image platforms, current
-image formats, or concurrent deployments. Keeping the remote command
-argument-free also prevents command ACL bypasses through shell metacharacters.
+It sets `Cache-Control: no-store`. The routed health check therefore proves the
+application, database, tunnel route, and exact deployed image rather than only
+proving that some process is healthy.
 
-Before switching the app, it runs the existing validated PostgreSQL backup
-service. It then loads the image, changes only `APP_IMAGE`, starts the existing
-Compose definition without building or pulling, and requires:
+## Server-side validation and rollback
 
-- healthy PostgreSQL and application containers;
-- the exact commit image in the application container;
-- running Cloudflared;
-- private `/api/health` response `{"ok":true}`;
-- public `https://words.marcokwak.com/api/health` response `{"ok":true}`.
+The deployer keeps the read-only `check` interface for approved human
+diagnostics, but GitHub never calls it. The systemd service calls only
+`sight-words-deploy deploy`.
 
-If any post-switch check fails, the previous `APP_IMAGE` is restored and the
-same health checks must pass. A rollback never restores or replaces the
-PostgreSQL volume.
+On activation, the deployer:
 
-Database migrations therefore must be forward-only and compatible with the
-immediately previous application image. A destructive or incompatible schema
-change requires a separately approved rollout plan and must not use automatic
-deployment.
+1. validates staging and private-state ownership and mode;
+2. atomically claims the ready marker;
+3. snapshots the other three regular files into a fresh root-owned private
+   directory and removes their staging copies;
+4. requires the marker and manifest to contain the same 12-character commit;
+5. verifies the SHA-256, `linux/arm64` platform, exact image tag, and OCI
+   revision label;
+6. requires the existing `APP_IMAGE` to be a rollback-safe commit tag;
+7. runs the validated PostgreSQL backup service;
+8. changes only `APP_IMAGE` and starts Compose without building or pulling;
+9. requires healthy PostgreSQL and application containers, running
+   Cloudflared, the exact container image, and matching private/public commit
+   health;
+10. records a root-private result and removes claimed inputs.
 
-## Enabling and disabling deployment
+A missing marker is a successful no-op, which makes duplicate path events
+harmless. A failed attempt is not retried from stale files; GitHub must upload a
+fresh ready marker.
+
+If a post-switch check fails, the program restores the previous `APP_IMAGE` and
+requires legacy-compatible `ok: true` private and public health. It never
+restores or replaces the PostgreSQL volume. Database migrations used by this
+path must therefore remain compatible with the immediately previous image.
+
+## Enabling, disabling, and rotating
 
 Initial rollout:
 
-1. merge the implementation while deployment is disabled;
-2. complete the VM bootstrap;
-3. create and restrict the Alpacon token;
-4. configure the GitHub Environment and branch protection;
-5. manually dispatch one deployment from `main`;
-6. verify the backup, image tag, containers, health responses, artifact, and
-   Alpacon audit record;
-7. set `PRODUCTION_DEPLOY_ENABLED=true`.
+1. merge repository implementation while the gate is false;
+2. reject or let expire any stale approval request from the old workflow;
+3. install and verify the path/service through an approved Work Session;
+4. remove command permissions, add the ready-path ACL, and remove legacy
+   sudoers;
+5. manually dispatch the workflow from `main`;
+6. verify the artifact, audit activity, path/service journal, backup, exact
+   image label/tag, containers, private health, and routed commit health;
+7. prove commands, downloads, other users/servers, and out-of-path uploads are
+   denied;
+8. close the Work Session;
+9. set the repository gate to `true`;
+10. remove any duplicate Environment-level gate and disable an obsolete
+    personal deployment token only after confirming the Application token is
+    in use.
 
-To stop future automatic deployments without deleting credentials, set
-`PRODUCTION_DEPLOY_ENABLED=false`. Revoke the Alpacon token immediately if it
-may have been exposed.
+Set the repository gate back to `false` to stop merge-triggered releases.
+Revoke the token immediately if exposure is suspected. Rotate at least every
+90 days by creating a replacement, reproducing the exact ACLs, temporarily
+disabling the gate, running a manual proof, and only then disabling the old
+token.
 
-If direct Alpacon transfer cannot carry the current archive reliably, leave
-automation disabled and return to the manual `/mnt/utm` workflow. Do not add a
-registry or self-hosted runner without a separate architecture decision.
+If the file-trigger path cannot be proven, leave automation disabled and use
+the manual `/mnt/utm` archive workflow. Do not add direct root, a registry, a
+self-hosted runner, or broader access without a separate architecture review.

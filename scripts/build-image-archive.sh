@@ -9,8 +9,31 @@ fi
 image_tag=$1
 archive_path=$2
 checksum_path=${archive_path}.sha256
+commit_sha=${image_tag#sight-words:}
 
-docker buildx build --platform linux/arm64 --load --tag "$image_tag" .
+if [ "$image_tag" != "sight-words:${commit_sha}" ] ||
+  ! printf '%s\n' "$commit_sha" | grep -Eq '^[0-9a-f]{12}$'; then
+  echo "Image tag must be sight-words:<12-character-lowercase-commit>." >&2
+  exit 65
+fi
+
+docker buildx build \
+  --platform linux/arm64 \
+  --build-arg "SIGHT_WORDS_COMMIT=${commit_sha}" \
+  --load \
+  --tag "$image_tag" \
+  .
+
+revision=$(
+  docker image inspect \
+    --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' \
+    "$image_tag"
+)
+[ "$revision" = "$commit_sha" ] || {
+  echo "Image revision does not match ${commit_sha}." >&2
+  exit 67
+}
+
 docker save --output "$archive_path" "$image_tag"
 
 if command -v shasum >/dev/null 2>&1; then

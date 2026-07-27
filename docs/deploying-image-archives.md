@@ -65,6 +65,11 @@ The build script also writes `${ARCHIVE_PATH}.sha256`. Keep and transfer that
 checksum sidecar with the archive; the replacement-VM setup script requires it
 before loading an image during disaster recovery.
 
+The script passes the same 12-character commit into the image as
+`SIGHT_WORDS_COMMIT` and the `org.opencontainers.image.revision` label. It
+rejects a tag that does not use the exact `sight-words:<12-character-commit>`
+format. Verify the revision label before loading or switching a manual release.
+
 `git status --short` must produce no output before using the commit hash as the
 version. Otherwise the image could contain code that does not match its tag.
 
@@ -107,6 +112,12 @@ sudo docker compose \
   --env-file .env.production \
   -f compose.production.yaml \
   ps
+```
+
+The private and routed health responses include the same commit:
+
+```json
+{"ok":true,"commit":"<commit-sha>"}
 ```
 
 For rollback, load the previous archive, set `APP_IMAGE` back to the previous

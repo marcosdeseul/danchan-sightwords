@@ -15,15 +15,26 @@ Application and an expiring service token. Token authentication is
 non-interactive and bypasses the Work Session requirement, so it is permitted
 only for the exact workflow documented in
 [Deploying with GitHub Actions](deploying-with-github-actions.md).
+The complete Application setup and its observed sudo limitation are documented
+in
+[Configuring Alpacon Application IAM for GitHub Actions](configuring-alpacon-application-iam-for-github-actions.md).
 
-That token must have deny-by-default server, file, and command ACLs. It may
-upload only versioned Sight Words archives to the deployment staging directory
-and run only the root-owned `sight-words-deploy` program. Store it only as the
-`ALPACON_API_TOKEN` secret in the protected GitHub `production` Environment,
-rotate it every 90 days, and revoke it immediately if exposure is suspected.
+That token must have deny-by-default server and file ACLs. It may upload only
+the four fixed Sight Words release files as `sightwordsdeploy`. It has no
+command, sudo, terminal, download, direct-root, or Docker permission. The final
+`release.ready` upload activates the root-owned systemd deployment service.
+Store the token only as `ALPACON_API_TOKEN` in the protected GitHub
+`production` Environment, rotate it every 90 days, and revoke it immediately
+if exposure is suspected.
 
 All human, Codex, MCP, CLI, emergency, and other ad-hoc operations still use a
 short approved Work Session. Do not reuse the GitHub token locally.
+
+The earlier command-based prototype proved that token authentication did not
+guarantee unattended sudo: the low-risk check ran, while deploy waited for
+approval. The production design removes Application command access entirely.
+Keep the GitHub gate false until an end-to-end file-trigger dispatch reports the
+exact release commit through routed health.
 
 ## Local MCP connection
 
@@ -146,11 +157,11 @@ the Work Session after verification so its temporary policies expire, and
 switch the local CLI back to the user's previous workspace if it was changed.
 
 The restricted GitHub deployment service token is the sole unattended
-exception. It uses the locked `sightwordsdeploy` account plus the root-owned
-`/etc/sudoers.d/sight-words-github-production` entry, which grants only the raw
-`sight-words-deploy check` and `sight-words-deploy deploy` commands. Its token
-ACLs permit only the matching `sudo -n` commands and isolated upload paths. Do
-not reuse that host rule for human, agent, or general-purpose automation.
+exception. It uses the locked `sightwordsdeploy` account only for four exact
+uploads. The root-owned systemd path unit reacts to the final marker and runs
+the fixed deployment program; no GitHub sudoers rule or command ACL exists.
+Do not reuse this file-trigger protocol for human, agent, or general-purpose
+automation.
 
 ## Linux account and sudo rules
 

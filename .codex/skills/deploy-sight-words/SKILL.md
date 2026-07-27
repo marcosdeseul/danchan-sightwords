@@ -46,9 +46,11 @@ skill and follow the more specific or newer repository instruction.
 For a requested deployment of an already merged clean `main`, use the
 repository workflow only when the production environment, restricted token,
 server bootstrap, and `PRODUCTION_DEPLOY_ENABLED` gate have been verified.
-The workflow builds the ARM64 archive, transfers it through Alpacon, invokes
-the root-owned deployment program, verifies private and public health, and
-rolls back the application image on failure.
+The workflow builds the ARM64 archive and transfers four exact files through
+Alpacon as the locked upload account. The final ready marker activates the
+root-owned systemd deployment service. GitHub has no command or sudo
+permission; it verifies the exact commit through routed health. The server-side
+program rolls back the application image on failure.
 
 Do not manually reproduce the token-authenticated commands or use the token for
 diagnostics. If automation is unavailable, continue with the approved manual
@@ -190,7 +192,7 @@ sudo docker exec sight-words-app-1 \
 
 Confirm that the app container uses the new commit tag, the application and
 PostgreSQL are healthy, Cloudflared is running, and private health returns
-`{"ok":true}`. Then verify the same response from
+`ok: true` with the exact 12-character commit. Then verify the same commit at
 `https://words.marcokwak.com/api/health` outside the VM.
 
 Do not query or expose application users unless the user requests it. For a

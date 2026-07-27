@@ -40,6 +40,7 @@ function createFixture() {
 
   fs.mkdirSync(deployDir, { recursive: true });
   fs.mkdirSync(stagingDir, { recursive: true });
+  fs.mkdirSync(stateDir, { recursive: true });
   fs.mkdirSync(path.dirname(lockFile), { recursive: true });
   fs.mkdirSync(fakeBin, { recursive: true });
   fs.writeFileSync(
@@ -91,7 +92,15 @@ printf 'docker %s\\n' "$*" >>"$FAKE_LOG"
 current_image=$(sed -n 's/^APP_IMAGE=//p' "$FAKE_ENV_FILE")
 case "\${1:-} \${2:-}" in
   "image inspect")
-    printf 'linux/arm64\\n'
+    if [[ "$*" == *org.opencontainers.image.revision* ]]; then
+      if [[ \${FAKE_FAILURE:-} == revision ]]; then
+        printf '333333333333\\n'
+      else
+        printf '%s\\n' "\${FAKE_NEW_IMAGE#sight-words:}"
+      fi
+    else
+      printf 'linux/arm64\\n'
+    fi
     ;;
   "inspect --format")
     format=\${3:-}
@@ -109,7 +118,11 @@ case "\${1:-} \${2:-}" in
     fi
     ;;
   "exec sight-words-app-1")
-    printf '{"ok":true}\\n'
+    if [[ $current_image == "$FAKE_NEW_IMAGE" ]]; then
+      printf '{"ok":true,"commit":"%s"}\\n' "\${FAKE_NEW_IMAGE#sight-words:}"
+    else
+      printf '{"ok":true}\\n'
+    fi
     ;;
 esac
 `;
@@ -134,7 +147,11 @@ current_image=$(sed -n 's/^APP_IMAGE=//p' "$FAKE_ENV_FILE")
 if [[ \${FAKE_FAILURE:-} == public && $current_image == "$FAKE_NEW_IMAGE" ]]; then
   exit 22
 fi
-printf '{"ok":true}\\n'
+if [[ $current_image == "$FAKE_NEW_IMAGE" ]]; then
+  printf '{"ok":true,"commit":"%s"}\\n' "\${FAKE_NEW_IMAGE#sight-words:}"
+else
+  printf '{"ok":true}\\n'
+fi
 `;
   writeExecutable(path.join(fakeBin, "curl"), curl);
 
@@ -155,10 +172,18 @@ printf '{"ok":true}\\n'
 set -Eeuo pipefail
 case "\${2:-}" in
   "%U:%G")
-    printf '%s\\n' "\${FAKE_STAGING_OWNERSHIP:-sightwordsdeploy:sightwordsdeploy}"
+    if [[ \${3:-} == "$FAKE_STATE_DIR" ]]; then
+      printf '%s\\n' "\${FAKE_STATE_OWNERSHIP:-root:root}"
+    else
+      printf '%s\\n' "\${FAKE_STAGING_OWNERSHIP:-sightwordsdeploy:sightwordsdeploy}"
+    fi
     ;;
   "%a")
-    printf '%s\\n' "\${FAKE_STAGING_MODE:-700}"
+    if [[ \${3:-} == "$FAKE_STATE_DIR" ]]; then
+      printf '%s\\n' "\${FAKE_STATE_MODE:-700}"
+    else
+      printf '%s\\n' "\${FAKE_STAGING_MODE:-700}"
+    fi
     ;;
   *)
     exit 2
@@ -181,6 +206,7 @@ esac
       FAKE_ENV_FILE: envFile,
       FAKE_LOG: logFile,
       FAKE_NEW_IMAGE: newImage,
+      FAKE_STATE_DIR: stateDir,
     },
   };
 }
@@ -189,11 +215,13 @@ function createArchive(fixture, commit = newCommit) {
   const archive = path.join(fixture.stagingDir, "release.tar");
   const checksum = path.join(fixture.stagingDir, "release.tar.sha256");
   const commitPath = path.join(fixture.stagingDir, "release.commit");
+  const readyPath = path.join(fixture.stagingDir, "release.ready");
   fs.writeFileSync(archive, `archive for ${commit}\n`);
   const digest = crypto.createHash("sha256").update(fs.readFileSync(archive)).digest("hex");
   fs.writeFileSync(checksum, `${digest}\n`);
   fs.writeFileSync(commitPath, `${commit}\n`);
-  return { archive, checksum, commitPath };
+  fs.writeFileSync(readyPath, `${commit}\n`);
+  return { archive, checksum, commitPath, readyPath };
 }
 
 function run(fixture, args, extraEnv = {}) {
@@ -204,9 +232,9 @@ function run(fixture, args, extraEnv = {}) {
   });
 }
 
-test("deployment validates, backs up, switches, verifies, and records success", () => {
+test("deployment claims, validates, switches, verifies, and records success", () => {
   const fixture = createFixture();
-  const { archive, checksum } = createArchive(fixture);
+  const { archive, checksum, commitPath, readyPath } = createArchive(fixture);
   const result = run(fixture, ["deploy"]);
 
   assert.equal(result.status, 0, result.stderr);
@@ -215,9 +243,19 @@ test("deployment validates, backs up, switches, verifies, and records success", 
   assert.doesNotMatch(result.stdout + result.stderr, /never-print-this/);
   assert.equal(fs.existsSync(archive), false);
   assert.equal(fs.existsSync(checksum), false);
+  assert.equal(fs.existsSync(commitPath), false);
+  assert.equal(fs.existsSync(readyPath), false);
+  assert.equal(
+    fs.readdirSync(fixture.stateDir).some((entry) => entry.startsWith("incoming.")),
+    false,
+  );
   assert.match(
     fs.readFileSync(path.join(fixture.stateDir, "last-successful"), "utf8"),
     new RegExp(`CURRENT_IMAGE=${newImage}`),
+  );
+  assert.match(
+    fs.readFileSync(path.join(fixture.stateDir, "last-attempt"), "utf8"),
+    /STATUS=SUCCESS/,
   );
   assert.match(fs.readFileSync(fixture.logFile, "utf8"), /systemctl start sight-words-backup.service/);
 });
@@ -232,6 +270,47 @@ test("checksum mismatch leaves production unchanged", () => {
   assert.match(result.stderr, /image checksum mismatch/);
   assert.match(fs.readFileSync(fixture.envFile, "utf8"), new RegExp(`^APP_IMAGE=${oldImage}$`, "m"));
   assert.doesNotMatch(fs.readFileSync(fixture.logFile, "utf8"), /docker load/);
+  assert.equal(fs.readdirSync(fixture.stagingDir).length, 0);
+});
+
+test("missing ready marker is a successful no-op and preserves partial uploads", () => {
+  const fixture = createFixture();
+  const partialArchive = path.join(fixture.stagingDir, "release.tar");
+  fs.writeFileSync(partialArchive, "partial upload\n");
+  const result = run(fixture, ["deploy"]);
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /No pending release marker; nothing to deploy/);
+  assert.equal(fs.readFileSync(partialArchive, "utf8"), "partial upload\n");
+  assert.doesNotMatch(fs.readFileSync(fixture.logFile, "utf8"), /docker load/);
+});
+
+test("ready marker must match the commit manifest", () => {
+  const fixture = createFixture();
+  const { readyPath } = createArchive(fixture);
+  fs.writeFileSync(readyPath, "333333333333\n");
+  const result = run(fixture, ["deploy"]);
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /ready marker does not match release commit/);
+  assert.match(fs.readFileSync(fixture.envFile, "utf8"), new RegExp(`^APP_IMAGE=${oldImage}$`, "m"));
+  assert.equal(fs.readdirSync(fixture.stagingDir).length, 0);
+});
+
+test("image revision must match the release commit", () => {
+  const fixture = createFixture();
+  createArchive(fixture);
+  const result = run(fixture, ["deploy"], {
+    FAKE_FAILURE: "revision",
+  });
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /image revision 333333333333 does not match/);
+  assert.match(fs.readFileSync(fixture.envFile, "utf8"), new RegExp(`^APP_IMAGE=${oldImage}$`, "m"));
+  assert.match(
+    fs.readFileSync(path.join(fixture.stateDir, "last-attempt"), "utf8"),
+    /STATUS=FAILED/,
+  );
 });
 
 test("failed public health check restores and verifies the previous image", () => {
@@ -279,5 +358,16 @@ test("check rejects an overly broad staging-directory mode", () => {
 
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /must have mode 0700/);
+  assert.equal(fs.existsSync(fixture.logFile), false);
+});
+
+test("check rejects an incorrectly owned private state directory", () => {
+  const fixture = createFixture();
+  const result = run(fixture, ["check"], {
+    FAKE_STATE_OWNERSHIP: "sightwordsdeploy:sightwordsdeploy",
+  });
+
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /state directory must be owned by root:root/);
   assert.equal(fs.existsSync(fixture.logFile), false);
 });
