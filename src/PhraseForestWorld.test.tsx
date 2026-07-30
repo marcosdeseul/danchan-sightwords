@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
@@ -32,7 +34,13 @@ import type {
   PhraseItemContent,
   PhraseStageContent,
   ProgressState,
+  SightWordsContent,
 } from "./types";
+
+const require = createRequire(import.meta.url);
+const { PUBLIC_CONTENT } = require("../server/content") as {
+  PUBLIC_CONTENT: SightWordsContent;
+};
 
 function createStage(id: number): PhraseStageContent {
   const items = Array.from({ length: 75 }, (_, index): PhraseItemContent => ({
@@ -50,7 +58,10 @@ function createStage(id: number): PhraseStageContent {
       : index % 3 === 1
         ? "A book for you"
         : "A boy holding a book",
-    visual: { kind: "symbol", symbol: index % 3 === 0 ? "🧒 📘" : "👉 📘" },
+    visual: {
+      kind: "symbol",
+      symbol: index % 3 === 0 ? "🧒 📘" : index % 3 === 1 ? "👉 📘" : "👦 📘",
+    },
   }));
 
   return {
@@ -334,6 +345,74 @@ describe("Phrase Forest learning controls", () => {
     expect(document.querySelector(".phrase-scene.is-symbol")).not.toBeNull();
     expect(document.querySelector(".phrase-scene.relation-under")).not.toBeNull();
     expect(document.querySelectorAll(".phrase-scene-table")).toHaveLength(2);
+  });
+
+  test.each([
+    ["on", "above"],
+    ["under", "below"],
+    ["near", "at"],
+  ])("renders %s and %s at distinct locations", (firstRelation, secondRelation) => {
+    const style = document.createElement("style");
+    style.textContent = readFileSync(`${process.cwd()}/src/styles.css`, "utf8");
+    document.head.append(style);
+    const base = createStage(10).practicePhrases[0];
+    const locationItem = (relation: string): PhraseItemContent => ({
+      ...base,
+      id: `${base.id}-${relation}`,
+      visual: {
+        kind: "location",
+        relation,
+        anchor: "🧱",
+        target: "🐿️",
+      },
+    });
+    const { container } = render(
+      <>
+        <PhraseScene item={locationItem(firstRelation)} stageId={10} />
+        <PhraseScene item={locationItem(secondRelation)} stageId={10} />
+      </>,
+    );
+    const placements = [...container.querySelectorAll<HTMLElement>(".phrase-scene-target")]
+      .map((target) => {
+        const computed = getComputedStyle(target);
+        return [computed.left, computed.top, computed.fontSize, computed.zIndex];
+      });
+
+    expect(placements[0]).not.toEqual(placements[1]);
+    style.remove();
+  });
+
+  test("renders three distinct, selectable scenes for beside the wall", () => {
+    const stage = PUBLIC_CONTENT.phraseForest!.stages.find(({ id }) => id === 10)!;
+    const item = [...stage.practicePhrases, ...stage.checkpointPhrases]
+      .find(({ text }) => text === "beside the wall")!;
+    const choices = meaningChoicesForItem(stage, item);
+    const choose = vi.fn();
+    const style = document.createElement("style");
+    style.textContent = readFileSync(`${process.cwd()}/src/styles.css`, "utf8");
+    document.head.append(style);
+    const { container } = render(
+      <MeaningChoices
+        choices={choices}
+        disabled={false}
+        onChoose={choose}
+        stageId={10}
+      />,
+    );
+    const placements = [...container.querySelectorAll<HTMLElement>(".phrase-scene-target")]
+      .map((target) => {
+        const computed = getComputedStyle(target);
+        return `${computed.left}:${computed.top}:${computed.fontSize}:${computed.zIndex}`;
+      });
+    const targetIndex = choices.findIndex(({ id }) => id === item.id);
+
+    expect(screen.getAllByRole("button", { name: /Scene option/ })).toHaveLength(3);
+    expect(new Set(placements).size).toBe(3);
+    fireEvent.click(screen.getByRole("button", {
+      name: new RegExp(`Scene option ${targetIndex + 1}:`),
+    }));
+    expect(choose).toHaveBeenCalledWith(item);
+    style.remove();
   });
 
   test("shows restoration, companion collection, and permanent stage rewards", () => {

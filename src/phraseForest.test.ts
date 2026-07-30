@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { createRequire } from "node:module";
 import {
   activityForPhraseItem,
   advancePhraseRound,
@@ -7,6 +8,7 @@ import {
   defaultPhraseForestProgress,
   defaultPhraseStageProgress,
   meaningChoicesForItem,
+  phraseChoicePresentationKey,
   phraseChapterProgress,
   phraseCheckpointStatus,
   phraseMissionForStage,
@@ -22,17 +24,34 @@ import type {
   PhraseForestContent,
   PhraseItemContent,
   PhraseStageContent,
+  SightWordsContent,
 } from "./types";
+
+const require = createRequire(import.meta.url);
+const { PUBLIC_CONTENT } = require("../server/content") as {
+  PUBLIC_CONTENT: SightWordsContent;
+};
 
 function createStage(id: number): PhraseStageContent {
   const items = Array.from({ length: 75 }, (_, index): PhraseItemContent => ({
     id: `phrase-${id}-${index + 1}`,
-    text: index % 2 === 0 ? "my book" : "your book",
-    tokens: index % 2 === 0 ? ["my", "book"] : ["your", "book"],
+    text: index % 3 === 0 ? "my book" : index % 3 === 1 ? "your book" : "his book",
+    tokens: index % 3 === 0
+      ? ["my", "book"]
+      : index % 3 === 1
+        ? ["your", "book"]
+        : ["his", "book"],
     contrastKey: index < 5 ? `stage-${id}-book` : `stage-${id}-group-${index}`,
     meaningSafe: index !== 0,
-    accessibilityText: index % 2 === 0 ? "A child holding a book" : "A book for you",
-    visual: { kind: "symbol", symbol: index % 2 === 0 ? "🧒 📘" : "👉 📘" },
+    accessibilityText: index % 3 === 0
+      ? "A child holding a book"
+      : index % 3 === 1
+        ? "A book for you"
+        : "A boy holding a book",
+    visual: {
+      kind: "symbol",
+      symbol: index % 3 === 0 ? "🧒 📘" : index % 3 === 1 ? "👉 📘" : "👦 📘",
+    },
   }));
 
   return {
@@ -220,6 +239,23 @@ describe("Phrase Forest progress", () => {
 });
 
 describe("Phrase Forest missions", () => {
+  test("does not offer equivalent location scenes for beside the wall", () => {
+    const stage = PUBLIC_CONTENT.phraseForest!.stages.find(({ id }) => id === 10)!;
+    const item = [...stage.practicePhrases, ...stage.checkpointPhrases]
+      .find(({ text }) => text === "beside the wall")!;
+    const choices = meaningChoicesForItem(stage, item);
+    const presentationKeys = choices.map(testPresentationKey);
+    const proximityChoices = choices.filter(({ visual }) =>
+      visual.kind === "location" &&
+      ["near", "by", "beside"].includes(visual.relation)
+    );
+
+    expect(choices).toHaveLength(3);
+    expect(choices.filter(({ id }) => id === item.id)).toHaveLength(1);
+    expect(new Set(presentationKeys).size).toBe(choices.length);
+    expect(proximityChoices).toHaveLength(1);
+  });
+
   test("maps all four chapters to 15 practice and 5 fresh checkpoint missions", () => {
     const stage = createStage(6);
     const first = phraseMissionForStage(stage, -10);
@@ -285,6 +321,143 @@ describe("Phrase Forest missions", () => {
     expect(new Set(shuffled.map((token) => token.text))).toEqual(new Set(safeItem.tokens));
     expect(shuffledPhraseTokens({ ...safeItem, id: "single", text: "book", tokens: ["book"] }))
       .toEqual([{ id: "single-token-0", text: "book" }]);
+  });
+
+  test("falls back to building when three distinct scene choices are unavailable", () => {
+    const stage = createStage(6);
+    const repeatedVisualItems = stage.practicePhrases.slice(0, 3).map((item, index) => ({
+      ...item,
+      id: `repeated-${index}`,
+      contrastKey: "repeated-scene",
+      meaningSafe: true,
+      visual: { kind: "symbol" as const, symbol: "📘" },
+    }));
+    stage.practicePhrases.splice(0, 3, ...repeatedVisualItems);
+    const mission = phraseMissionForStage(stage, 0);
+    const item = repeatedVisualItems[0];
+    const choices = meaningChoicesForItem(stage, item);
+
+    expect(choices).toHaveLength(1);
+    expect(activityForPhraseItem(mission, item, choices)).toBe("build");
+  });
+
+  test("builds stable, unique scene choices for every meaning-safe Stage 6-10 item", () => {
+    const stages = PUBLIC_CONTENT.phraseForest!.stages.filter(({ id }) => id <= 10);
+
+    stages.forEach((stage) => {
+      [...stage.practicePhrases, ...stage.checkpointPhrases]
+        .filter(({ meaningSafe, interaction }) => meaningSafe && !interaction)
+        .forEach((item) => {
+          const choices = meaningChoicesForItem(stage, item);
+
+          expect(choices, item.text).toHaveLength(3);
+          expect(choices.filter(({ id }) => id === item.id), item.text).toHaveLength(1);
+          expect(new Set(choices.map(({ id }) => id)).size, item.text).toBe(3);
+          expect(
+            new Set(choices.map(phraseChoicePresentationKey)).size,
+            item.text,
+          ).toBe(3);
+          expect(
+            choices.every(({ contrastKey }) => contrastKey === item.contrastKey),
+            item.text,
+          ).toBe(true);
+          expect(meaningChoicesForItem(stage, item), item.text).toEqual(choices);
+        });
+    });
+  });
+
+  test("builds three stable, unique route choices for every Stage 11 item", () => {
+    const stage = PUBLIC_CONTENT.phraseForest!.stages.find(({ id }) => id === 11)!;
+
+    [...stage.practicePhrases, ...stage.checkpointPhrases].forEach((item) => {
+      const choices = meaningChoicesForItem(stage, item);
+      const directions = choices.map((choice) => {
+        expect(choice.interaction?.kind).toBe("route");
+        return choice.interaction?.kind === "route" ? choice.interaction.direction : "";
+      });
+
+      expect(choices, item.text).toHaveLength(3);
+      expect(choices.filter(({ id }) => id === item.id), item.text).toHaveLength(1);
+      expect(new Set(choices.map(({ id }) => id)).size, item.text).toBe(3);
+      expect(new Set(directions).size, item.text).toBe(3);
+      expect(
+        new Set(choices.map(phraseChoicePresentationKey)).size,
+        item.text,
+      ).toBe(3);
+      expect(meaningChoicesForItem(stage, item), item.text).toEqual(choices);
+    });
+  });
+
+  test("keeps selectable inputs unique across all 750 Phrase Forest items", () => {
+    const forest = PUBLIC_CONTENT.phraseForest!;
+    const timelineSlots = ["morning", "after-school", "evening", "night", "every-day"];
+    let checkedItems = 0;
+
+    forest.stages.forEach((stage) => {
+      const stageItems = [...stage.practicePhrases, ...stage.checkpointPhrases];
+
+      stageItems.forEach((item) => {
+        checkedItems += 1;
+        const interaction = item.interaction;
+
+        if (!interaction) {
+          const tokens = shuffledPhraseTokens(item);
+          expect(new Set(tokens.map(({ id }) => id)).size, item.text).toBe(tokens.length);
+
+          if (item.meaningSafe) {
+            const choices = meaningChoicesForItem(stage, item);
+            expect(choices, item.text).toHaveLength(3);
+            expect(new Set(choices.map(({ id }) => id)).size, item.text).toBe(3);
+            expect(
+              new Set(choices.map(phraseChoicePresentationKey)).size,
+              item.text,
+            ).toBe(3);
+          }
+          return;
+        }
+
+        if (interaction.kind === "route") {
+          const choices = meaningChoicesForItem(stage, item);
+          expect(choices, item.text).toHaveLength(3);
+          expect(new Set(choices.map(({ id }) => id)).size, item.text).toBe(3);
+          expect(
+            new Set(choices.map(phraseChoicePresentationKey)).size,
+            item.text,
+          ).toBe(3);
+          return;
+        }
+
+        if (interaction.kind === "timeline") {
+          expect(new Set(timelineSlots).size, item.text).toBe(timelineSlots.length);
+          expect(timelineSlots, item.text).toContain(interaction.slot);
+          return;
+        }
+
+        if (interaction.kind === "expand") {
+          expect(
+            new Set(interaction.detailTokens).size,
+            item.text,
+          ).toBe(interaction.detailTokens.length);
+          return;
+        }
+
+        if (interaction.kind === "sequence") {
+          expect(new Set(interaction.chunks).size, item.text).toBe(interaction.chunks.length);
+          return;
+        }
+
+        const boundaryPositions = interaction.chunks.slice(0, -1).map((_, chunkIndex) =>
+          interaction.chunks.slice(0, chunkIndex + 1)
+            .reduce((total, chunk) => total + chunk.split(" ").length, 0)
+        );
+        expect(new Set(boundaryPositions).size, item.text).toBe(boundaryPositions.length);
+        expect(boundaryPositions.every((position) =>
+          position > 0 && position < item.tokens.length
+        ), item.text).toBe(true);
+      });
+    });
+
+    expect(checkedItems).toBe(750);
   });
 
   test("records help without punishment and enforces independent checkpoint mastery", () => {
@@ -561,3 +734,17 @@ describe("Phrase Forest missions", () => {
     expect(sanitizePhraseStageProgress(stage, "invalid")).toEqual(defaultPhraseStageProgress());
   });
 });
+
+function testPresentationKey(item: PhraseItemContent): string {
+  if (item.visual.kind === "symbol") {
+    return `symbol:${item.visual.symbol}`;
+  }
+
+  const family = ["near", "by", "beside"].includes(item.visual.relation)
+    ? "proximity"
+    : ["in", "inside", "within"].includes(item.visual.relation)
+      ? "containment"
+      : item.visual.relation;
+
+  return `location:${item.visual.anchor}:${item.visual.target}:${family}`;
+}

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { AdvancedPhraseActivity } from "./advancedActivities";
 import type { PhraseInteractionContent, PhraseItemContent } from "../types";
@@ -35,6 +36,53 @@ describe("advanced Phrase Forest activities", () => {
     expect(onError).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: /Route option 2/ }));
     expect(onCorrect).toHaveBeenCalledOnce();
+  });
+
+  test("renders every Stage 11 direction as a visibly distinct route", () => {
+    const directions = [
+      "down the", "up the", "across the", "along the", "toward the", "over the",
+      "past the", "into the", "out of the", "around the", "through the", "under the",
+    ];
+    const choices = directions.map((direction) =>
+      item(
+        `route-${direction.replaceAll(" ", "-")}`,
+        `${direction} road`,
+        { kind: "route", direction, landmark: "road", landmarkSymbol: "🛣️" },
+      )
+    );
+    const style = document.createElement("style");
+    style.textContent = readFileSync(`${process.cwd()}/src/styles.css`, "utf8");
+    document.head.append(style);
+    const { container } = render(
+      <AdvancedPhraseActivity
+        item={choices[0]}
+        choices={choices}
+        disabled={false}
+        onCorrect={() => undefined}
+        onError={() => undefined}
+      />,
+    );
+    const presentations = [...container.querySelectorAll<HTMLElement>(".route-path")]
+      .map((path) => {
+        const trail = getComputedStyle(path.querySelector("i")!);
+        const deer = getComputedStyle(path.querySelector("em")!);
+        const landmark = getComputedStyle(path.querySelector("b")!);
+        return JSON.stringify([
+          trail.inset,
+          trail.transform,
+          trail.borderRadius,
+          trail.background,
+          trail.border,
+          deer.left,
+          deer.right,
+          landmark.left,
+          landmark.right,
+          path.querySelector("strong")?.textContent,
+        ]);
+      });
+
+    expect(new Set(presentations).size).toBe(choices.length);
+    style.remove();
   });
 
   test("places an activity in the correct time slot", () => {

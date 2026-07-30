@@ -106,12 +106,23 @@ function createContent(): SightWordsContent {
 function createPhraseForestContent(): PhraseForestContent {
   const items = Array.from({ length: 75 }, (_, index): PhraseItemContent => ({
     id: `phrase-6-${index + 1}`,
-    text: index % 2 === 0 ? "my book" : "your book",
-    tokens: index % 2 === 0 ? ["my", "book"] : ["your", "book"],
+    text: index % 3 === 0 ? "my book" : index % 3 === 1 ? "your book" : "his book",
+    tokens: index % 3 === 0
+      ? ["my", "book"]
+      : index % 3 === 1
+        ? ["your", "book"]
+        : ["his", "book"],
     contrastKey: "stage-6-book",
     meaningSafe: true,
-    accessibilityText: index % 2 === 0 ? "A child holding a book" : "A book for you",
-    visual: { kind: "symbol", symbol: index % 2 === 0 ? "🧒 📘" : "👉 📘" },
+    accessibilityText: index % 3 === 0
+      ? "A child holding a book"
+      : index % 3 === 1
+        ? "A book for you"
+        : "A boy holding a book",
+    visual: {
+      kind: "symbol",
+      symbol: index % 3 === 0 ? "🧒 📘" : index % 3 === 1 ? "👉 📘" : "👦 📘",
+    },
   }));
 
   return {
