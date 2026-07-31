@@ -244,7 +244,7 @@ describe("Phrase Forest missions", () => {
     const item = [...stage.practicePhrases, ...stage.checkpointPhrases]
       .find(({ text }) => text === "beside the wall")!;
     const choices = meaningChoicesForItem(stage, item);
-    const presentationKeys = choices.map(testPresentationKey);
+    const presentationKeys = choices.map(phraseChoicePresentationKey);
     const proximityChoices = choices.filter(({ visual }) =>
       visual.kind === "location" &&
       ["near", "by", "beside"].includes(visual.relation)
@@ -734,17 +734,3 @@ describe("Phrase Forest missions", () => {
     expect(sanitizePhraseStageProgress(stage, "invalid")).toEqual(defaultPhraseStageProgress());
   });
 });
-
-function testPresentationKey(item: PhraseItemContent): string {
-  if (item.visual.kind === "symbol") {
-    return `symbol:${item.visual.symbol}`;
-  }
-
-  const family = ["near", "by", "beside"].includes(item.visual.relation)
-    ? "proximity"
-    : ["in", "inside", "within"].includes(item.visual.relation)
-      ? "containment"
-      : item.visual.relation;
-
-  return `location:${item.visual.anchor}:${item.visual.target}:${family}`;
-}

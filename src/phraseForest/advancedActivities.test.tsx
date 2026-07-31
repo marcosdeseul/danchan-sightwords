@@ -2,9 +2,12 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
+import { URL as NodeUrl } from "node:url";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { AdvancedPhraseActivity } from "./advancedActivities";
 import type { PhraseInteractionContent, PhraseItemContent } from "../types";
+
+const stylesheetUrl = new NodeUrl("../styles.css", import.meta.url);
 
 afterEach(() => cleanup());
 
@@ -51,7 +54,7 @@ describe("advanced Phrase Forest activities", () => {
       )
     );
     const style = document.createElement("style");
-    style.textContent = readFileSync(`${process.cwd()}/src/styles.css`, "utf8");
+    style.textContent = readFileSync(stylesheetUrl, "utf8");
     document.head.append(style);
     const { container } = render(
       <AdvancedPhraseActivity

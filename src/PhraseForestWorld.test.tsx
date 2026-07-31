@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { URL as NodeUrl } from "node:url";
 import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
@@ -41,6 +42,7 @@ const require = createRequire(import.meta.url);
 const { PUBLIC_CONTENT } = require("../server/content") as {
   PUBLIC_CONTENT: SightWordsContent;
 };
+const stylesheetUrl = new NodeUrl("./styles.css", import.meta.url);
 
 function createStage(id: number): PhraseStageContent {
   const items = Array.from({ length: 75 }, (_, index): PhraseItemContent => ({
@@ -353,7 +355,7 @@ describe("Phrase Forest learning controls", () => {
     ["near", "at"],
   ])("renders %s and %s at distinct locations", (firstRelation, secondRelation) => {
     const style = document.createElement("style");
-    style.textContent = readFileSync(`${process.cwd()}/src/styles.css`, "utf8");
+    style.textContent = readFileSync(stylesheetUrl, "utf8");
     document.head.append(style);
     const base = createStage(10).practicePhrases[0];
     const locationItem = (relation: string): PhraseItemContent => ({
@@ -389,7 +391,7 @@ describe("Phrase Forest learning controls", () => {
     const choices = meaningChoicesForItem(stage, item);
     const choose = vi.fn();
     const style = document.createElement("style");
-    style.textContent = readFileSync(`${process.cwd()}/src/styles.css`, "utf8");
+    style.textContent = readFileSync(stylesheetUrl, "utf8");
     document.head.append(style);
     const { container } = render(
       <MeaningChoices
