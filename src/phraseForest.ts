@@ -11,8 +11,14 @@ export type { PhraseActivity } from "./types";
 import {
   checkpointAttemptFor, cleanCheckpointAttempt, cleanCheckpointSessionIds,
   cleanItemResults, cleanOrderedPrefix, cleanSessionIds, cleanStringIds,
-  clampInteger, cloneStageProgress, phraseMissionIndexFromId, recordFrom, stableNumber,
+  clampInteger, cloneStageProgress, phraseMissionIndexFromId, recordFrom,
 } from "./phraseForest/utils";
+export {
+  meaningChoicesForItem,
+  phraseChoicePresentationKey,
+  phraseRouteVariant,
+  shuffledPhraseTokens,
+} from "./phraseForest/choices";
 export const PHRASE_MISSION_COUNT = 20;
 export const PHRASE_CHECKPOINT_START = 16;
 export const PHRASE_REQUIRED_CHECKPOINTS = 3;
@@ -240,45 +246,17 @@ export function phraseMissionForStage(
 export function activityForPhraseItem(
   mission: PhraseMission,
   item: PhraseItemContent,
+  choices?: PhraseItemContent[],
 ): PhraseActivity {
   if (item.interaction) {
     return item.interaction.kind;
   }
 
-  return mission.requestedActivity === "match" && !item.meaningSafe
+  return mission.requestedActivity === "match" && (
+    !item.meaningSafe || (choices !== undefined && choices.length < 3)
+  )
     ? "build"
     : mission.requestedActivity;
-}
-
-export function meaningChoicesForItem(
-  stage: PhraseStageContent,
-  item: PhraseItemContent,
-): PhraseItemContent[] {
-  const allItems = [...stage.practicePhrases, ...stage.checkpointPhrases];
-  const group = allItems.filter((candidate) =>
-    candidate.contrastKey === item.contrastKey && candidate.id !== item.id,
-  );
-  const choices = [item, ...group.slice(0, 2)];
-  const rotation = stableNumber(item.id) % choices.length;
-
-  return [...choices.slice(rotation), ...choices.slice(0, rotation)];
-}
-
-export function shuffledPhraseTokens(item: PhraseItemContent): Array<{
-  id: string;
-  text: string;
-}> {
-  const tokens = item.tokens.map((text, index) => ({
-    id: `${item.id}-token-${index}`,
-    text,
-  }));
-
-  if (tokens.length < 2) {
-    return tokens;
-  }
-
-  const rotation = (stableNumber(item.id) % (tokens.length - 1)) + 1;
-  return [...tokens.slice(rotation), ...tokens.slice(0, rotation)];
 }
 
 export function phraseMissionId(stageId: number, missionIndex: number): string {

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { phraseRouteVariant } from "./choices";
 import type {
   PhraseInteractionContent,
   PhraseItemContent,
@@ -61,7 +62,11 @@ function RouteActivity({
               }
             }}
           >
-            <span className={`route-path route-${routeDirectionClass(route.direction)}`} aria-hidden="true">
+            <span
+              className={`route-path route-${phraseRouteVariant(route.direction)}`}
+              data-route-variant={phraseRouteVariant(route.direction)}
+              aria-hidden="true"
+            >
               <i />
               <strong>{routeArrow(route.direction)}</strong>
               <em>🦌</em>
@@ -302,16 +307,19 @@ function ChunkBoundaryActivity({
   );
 }
 
-function routeDirectionClass(direction: string): string {
-  return direction.replaceAll(" ", "-");
-}
-
 function routeArrow(direction: string): string {
-  if (direction.includes("up") || direction.includes("over")) return "↗";
-  if (direction.includes("down") || direction.includes("under")) return "↘";
-  if (direction.includes("around")) return "↪";
-  if (direction.includes("out")) return "↩";
-  if (direction.includes("across") || direction.includes("through")) return "→";
+  const variant = phraseRouteVariant(direction);
+  if (variant === "up") return "↗";
+  if (variant === "down") return "↘";
+  if (variant === "across") return "→";
+  if (variant === "along") return "⇒";
+  if (variant === "past") return "⇥";
+  if (variant === "into") return "↪";
+  if (variant === "out") return "↩";
+  if (variant === "around") return "↻";
+  if (variant === "through") return "⇢";
+  if (variant === "over") return "⤴";
+  if (variant === "under") return "⤵";
   return "➜";
 }
 

@@ -104,7 +104,11 @@ export function PhraseForestWorld({
     ? phraseReviewRoundIndex(stageState, mission, sessionId)
     : stageState.currentRoundIndex;
   const item = mission.items[roundIndex] || mission.items[0];
-  const activity = activityForPhraseItem(mission, item);
+  const choices = useMemo(
+    () => meaningChoicesForItem(playStage, item),
+    [playStage, item],
+  );
+  const activity = activityForPhraseItem(mission, item, choices);
   const [selectedTokenIds, setSelectedTokenIds] = useState<string[]>([]);
   const [feedback, setFeedback] = useState("");
   const [advancing, setAdvancing] = useState(false);
@@ -148,10 +152,6 @@ export function PhraseForestWorld({
     speakText,
   ]);
 
-  const choices = useMemo(
-    () => meaningChoicesForItem(playStage, item),
-    [playStage, item],
-  );
   const tokens = useMemo(() => shuffledPhraseTokens(item), [item]);
   const selectedTokens = selectedTokenIds.map((tokenId) =>
     tokens.find((token) => token.id === tokenId),

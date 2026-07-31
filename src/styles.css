@@ -905,11 +905,74 @@ body.auth-required .game-layout {
 .route-path strong { left: 43%; top: 22%; color: #047857; font-size: 2.8rem; }
 .route-path em { left: 12%; bottom: 18%; font-size: 2.2rem; }
 .route-path b { right: 8%; bottom: 22%; font-size: 2.7rem; }
-.route-around-the i { border-radius: 50%; transform: rotate(20deg); }
-.route-up-the i,
-.route-over-the i { transform: rotate(-24deg); }
-.route-down-the i,
-.route-under-the i { transform: rotate(24deg); }
+.route-up i { transform: rotate(-24deg); }
+.route-down i { transform: rotate(24deg); }
+.route-across i {
+  inset: 58% 4% auto;
+  transform: none;
+}
+.route-along i {
+  inset: 68% 6% auto;
+  height: 8px;
+  background: repeating-linear-gradient(90deg, #a16207 0 22px, #fef3c7 22px 29px);
+  transform: none;
+}
+.route-toward i {
+  right: 24%;
+  transform: rotate(-8deg);
+}
+.route-past i {
+  right: 0;
+  transform: rotate(-8deg);
+}
+.route-into i {
+  right: 16%;
+  border-radius: 999px 0 0 999px;
+  transform: rotate(-8deg);
+}
+.route-out i {
+  left: 16%;
+  border-radius: 0 999px 999px 0;
+  transform: rotate(8deg);
+}
+.route-out em {
+  right: 12%;
+  left: auto;
+}
+.route-out b {
+  right: auto;
+  left: 8%;
+}
+.route-around i {
+  inset: 24% 26% 8% 22%;
+  height: auto;
+  border: 10px solid #a16207;
+  border-radius: 50%;
+  background: transparent;
+  transform: rotate(20deg);
+}
+.route-through i {
+  inset: 58% 4% auto;
+  background: repeating-linear-gradient(90deg, #a16207 0 14px, transparent 14px 20px);
+  transform: none;
+}
+.route-over i {
+  inset: 28% 10% auto;
+  height: 54%;
+  border: 10px solid #a16207;
+  border-bottom: 0;
+  border-radius: 50% 50% 0 0;
+  background: transparent;
+  transform: none;
+}
+.route-under i {
+  inset: 70% 10% auto;
+  transform: none;
+}
+.route-under b {
+  right: 36%;
+  bottom: 38%;
+}
 
 .timeline-activity-card {
   display: flex;
@@ -1288,14 +1351,16 @@ body.auth-required .game-layout {
   font-size: 2rem;
 }
 
-.relation-on .phrase-scene-target,
-.relation-above .phrase-scene-target { top: 18%; }
-.relation-under .phrase-scene-target,
-.relation-below .phrase-scene-target { top: 82%; }
+.relation-on .phrase-scene-target { top: 30%; }
+.relation-above .phrase-scene-anchor { top: 65%; }
+.relation-above .phrase-scene-target { top: 22%; }
+.relation-under .phrase-scene-target { top: 74%; }
+.relation-below .phrase-scene-anchor { top: 35%; }
+.relation-below .phrase-scene-target { top: 78%; }
 .relation-near .phrase-scene-target,
 .relation-by .phrase-scene-target,
-.relation-beside .phrase-scene-target,
-.relation-at .phrase-scene-target { left: 78%; top: 58%; }
+.relation-beside .phrase-scene-target { left: 78%; top: 58%; }
+.relation-at .phrase-scene-target { left: 55%; top: 72%; }
 .relation-behind .phrase-scene-target { z-index: 0; left: 43%; opacity: 0.72; }
 .relation-in .phrase-scene-target,
 .relation-inside .phrase-scene-target,
