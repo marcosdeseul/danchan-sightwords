@@ -15,7 +15,7 @@ runs that image; it does **not** clone or pull the application repository.
 
 This keeps the VM simple and avoids giving it a GitHub deploy key or other
 repository credential. It also moves CPU- and memory-intensive image builds
-off the 2-CPU, 4 GB VM and onto the Mac mini.
+off the 2-CPU, 2 GB VM and onto the Mac mini.
 
 The automatic workflow transfers the same archive format directly through
 Alpacon. It does not introduce a registry, VM repository credentials, or a
