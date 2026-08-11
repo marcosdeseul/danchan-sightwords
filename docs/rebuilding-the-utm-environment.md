@@ -171,7 +171,7 @@ Mac mini ARM64
         └── systemd PostgreSQL backup timer
 ```
 
-The rebuilt environment uses 2 CPUs, 4 GB RAM, and a 64 GiB virtual disk. It
+The rebuilt environment uses 2 CPUs, 2 GB RAM, and a 64 GiB virtual disk. It
 does not require SSH, Redis, workers, a public application port, or a public
 PostgreSQL port.
 
