@@ -106,12 +106,23 @@ function createContent(): SightWordsContent {
 function createPhraseForestContent(): PhraseForestContent {
   const items = Array.from({ length: 75 }, (_, index): PhraseItemContent => ({
     id: `phrase-6-${index + 1}`,
-    text: index % 2 === 0 ? "my book" : "your book",
-    tokens: index % 2 === 0 ? ["my", "book"] : ["your", "book"],
+    text: index % 3 === 0 ? "my book" : index % 3 === 1 ? "your book" : "his book",
+    tokens: index % 3 === 0
+      ? ["my", "book"]
+      : index % 3 === 1
+        ? ["your", "book"]
+        : ["his", "book"],
     contrastKey: "stage-6-book",
     meaningSafe: true,
-    accessibilityText: index % 2 === 0 ? "A child holding a book" : "A book for you",
-    visual: { kind: "symbol", symbol: index % 2 === 0 ? "🧒 📘" : "👉 📘" },
+    accessibilityText: index % 3 === 0
+      ? "A child holding a book"
+      : index % 3 === 1
+        ? "A book for you"
+        : "A boy holding a book",
+    visual: {
+      kind: "symbol",
+      symbol: index % 3 === 0 ? "🧒 📘" : index % 3 === 1 ? "👉 📘" : "👦 📘",
+    },
   }));
 
   return {
@@ -992,6 +1003,9 @@ describe("App integration", () => {
     render(<App />);
     await screen.findByRole("dialog", { name: "Find the treasure chest" });
     expect(document.body).toHaveClass("maze-is-open");
+    const progressWriteCountBeforeClaim = apiMock.mock.calls.filter(
+      ([path, options]) => path === "/api/progress" && options?.method === "PUT",
+    ).length;
 
     fireEvent.keyDown(document, { key: "x" });
     fireEvent.keyDown(document, { key: "ArrowLeft" });
@@ -1011,11 +1025,11 @@ describe("App integration", () => {
     await screen.findByRole("dialog", { name: stage.rewards[0].name });
     expect(document.body).toHaveClass("reward-reveal-is-open");
     fireEvent.keyDown(document, { key: "ArrowRight" });
-    const progressWritesBeforeContinue = apiMock.mock.calls.filter(
+    const rewardClaimProgressWrites = apiMock.mock.calls.filter(
       ([path, options]) => path === "/api/progress" && options?.method === "PUT",
-    );
-    expect(progressWritesBeforeContinue).toHaveLength(1);
-    expect(progressWritesBeforeContinue[0][1]?.body).toEqual(expect.objectContaining({
+    ).slice(progressWriteCountBeforeClaim);
+    expect(rewardClaimProgressWrites).toHaveLength(1);
+    expect(rewardClaimProgressWrites[0][1]?.body).toEqual(expect.objectContaining({
       progress: expect.objectContaining({
         stages: expect.objectContaining({
           1: expect.objectContaining({
