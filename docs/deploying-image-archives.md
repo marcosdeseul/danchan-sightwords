@@ -1,5 +1,11 @@
 # Deploying Docker images to the UTM VM
 
+> **Retired.** Production was permanently retired on 2026-08-26. The VM,
+> Cloudflare tunnel, and Alpacon pipeline described below no longer exist, and
+> the `scripts/` and `ops/` files referenced here were removed in the same
+> change. Both remain recoverable at commit `b3e2ebc`. This document is kept
+> for reference only; nothing in it is safe to follow as-is.
+
 This guide covers manual and recovery application releases. Routine releases
 may also use the restricted workflow in
 [Deploying with GitHub Actions](deploying-with-github-actions.md). For

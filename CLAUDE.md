@@ -1,18 +1,30 @@
 # Sight Words agent guidance
 
-## Production and VM work
+This is a local-only project. Production hosting was retired on 2026-08-26:
+`https://words.marcokwak.com` is offline for good, its data was discarded, and
+the UTM/Alpacon deployment pipeline was removed from this repository. There is
+nothing to deploy. Do not add deployment, VM, tunnel, image-archive, or hosting
+automation.
 
-Before making a deployment or VM change, read the deployment guidance in
-[AGENTS.md](AGENTS.md) and the operational runbooks it lists.
+The UTM and Alpacon runbooks under `docs/` are retained as history and are each
+marked retired. Read them for background only; they describe infrastructure
+that no longer exists.
 
-For GitHub deployment identity setup, upload-only role and token permissions,
-ACLs, the historical unattended-sudo limitation, and the root-owned file
-trigger, read
-[Configuring Alpacon Application IAM for GitHub Actions](docs/configuring-alpacon-application-iam-for-github-actions.md).
+Read [AGENTS.md](AGENTS.md) for the layout, local run instructions, and rules.
 
-For an Alpacon Work Session that needs privileged commands, follow
-[Requesting agent Work Sessions with sudo patterns](docs/using-alpacon.md#requesting-agent-work-sessions-with-sudo-patterns).
-The request must use actual, session-scoped `--sudo` patterns containing raw
-commands without a `sudo` wrapper; naming commands in a description does not
-authorize them. Confirm the session is active and policies are bound before
-execution, then close it when the work is complete.
+Before finishing any change, run the same steps the required `Test and build`
+CI job runs:
+
+```bash
+npm run lint
+npm run coverage
+npm run test:e2e
+npm run test:storybook
+npm run build:storybook
+npm run build
+```
+
+`npm run coverage` enforces 100% backend coverage for `server/auth.js`,
+`server/content.js`, and `server/progress.js`, plus 100% frontend coverage for
+the files listed in `vitest.config.mts`. `npm run lint` enforces a 500
+logical-line limit on `src/**/*.{ts,tsx}` and `server/**/*.js`.

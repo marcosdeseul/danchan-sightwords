@@ -1,5 +1,11 @@
 # Using Alpacon for the UTM VM
 
+> **Retired.** Production was permanently retired on 2026-08-26. The VM,
+> Cloudflare tunnel, and Alpacon pipeline described below no longer exist, and
+> the `scripts/` and `ops/` files referenced here were removed in the same
+> change. Both remain recoverable at commit `b3e2ebc`. This document is kept
+> for reference only; nothing in it is safe to follow as-is.
+
 ## Purpose
 
 Alpacon is the approved management path for the Ubuntu VM. Alpamon runs on the
