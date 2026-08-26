@@ -1,50 +1,67 @@
-# Deployment guidance
+# Sight Words development guide
 
-Read these documents before making any deployment or VM change:
+A React and Express reading game built for one child. It runs on a developer
+machine. There is no hosted environment, and nothing in this repository deploys
+anywhere.
 
-- [Environment rebuild runbook](docs/rebuilding-the-utm-environment.md)
-- [Image archive deployment workflow](docs/deploying-image-archives.md)
-- [GitHub Actions deployment workflow](docs/deploying-with-github-actions.md)
-- [Alpacon Application IAM for GitHub Actions](docs/configuring-alpacon-application-iam-for-github-actions.md)
-- [Using Alpacon](docs/using-alpacon.md)
-- [Operating the UTM VM](docs/operating-the-utm-vm.md)
+## Status
 
-Key rules:
+Production hosting was retired on 2026-08-26. `https://words.marcokwak.com` is
+permanently offline and its database was discarded. The UTM VM, the Alpacon
+release pipeline, the systemd deploy and backup units, the image-archive
+scripts, and the `Deploy production` CI job were all removed.
 
-- Automatic production releases may build `linux/arm64` archives on a
-  GitHub-hosted runner and transfer them through the restricted Alpacon
-  workflow.
-- Application authentication and completed uploads do not prove deployment.
-  Keep the production gate disabled until the root-owned file trigger completes
-  and routed health reports the exact release commit.
-- Manual and recovery releases build on the Mac for `linux/arm64`, transfer
-  versioned archives through the UTM shared folder, and load them on the VM.
-  Never build the application on the Ubuntu VM.
-- Use a clean Git commit hash as every application image tag.
-- Keep production secrets and PostgreSQL data on the VM; never put either in an
-  image archive or commit them to the repository.
-- Use a short, approved Alpacon Work Session for every human, Codex, or ad-hoc
-  VM change and close it when the task is complete. The restricted GitHub
-  upload-only API-token and root-owned systemd trigger are the only unattended
-  exception.
-- Before requesting a Work Session with sudo, read
-  [Requesting agent Work Sessions with sudo patterns](docs/using-alpacon.md#requesting-agent-work-sessions-with-sudo-patterns).
-  Bind each raw privileged command through the actual `--sudo` option; a
-  description does not grant sudo access, and policy entries must not include a
-  `sudo` wrapper.
-- Do not close the running UTM console with its red window button: UTM warns
-  that doing so kills the VM. Minimize or hide it instead, and use Alpacon for
-  routine guest administration.
-- Keep macOS-specific runtime configuration out of the VM and repository
-  secrets. The UTM startup and backup locations are documented in the UTM
-  operations guide.
-- Treat a rebuild as data recovery, not merely container startup. Before
-  restoring, identify the exact image archive, validated PostgreSQL backup,
-  production Compose file, and expected database state.
-- Use `scripts/setup-replacement-vm.sh` for a replacement guest. Preview
-  mutating stages with `--dry-run`, verify the image SHA-256, and never run the
-  database stage without the deliberately selected backup and
-  `--confirm-restore`.
-- MCP-created agent Work Sessions and CLI-created user Work Sessions are not
-  interchangeable. Use a short user session plus `alpacon exec --env` when a
-  human must provide a secret without exposing it in command history.
+The runbooks under `docs/` that describe that environment are kept for
+reference and are each marked retired. Do not follow them as instructions, and
+do not reintroduce deployment, VM, tunnel, or hosting automation without a new
+explicit decision from the repository owner.
+
+## Layout
+
+- `src/` — React client built by Vite. `src/app/` holds the shell and screens;
+  `src/game/` and `src/phraseForest/` hold the two game systems.
+- `server/` — Express API in CommonJS: `auth.js`, `content.js`, `progress.js`,
+  `phrase-content.js`, `phrase-advanced-content.js`, `release.js`, `db.js`.
+  It also serves the built client from `dist/`.
+- `db/migrations/` — PostgreSQL schema applied by `npm run migrate`.
+- `test/` — backend `node:test` suites (`*.test.js`), Playwright app specs in
+  `test/e2e/`, Storybook specs in `test/storybook/`.
+- `src/**/*.test.{ts,tsx}` — frontend tests run by Vitest.
+- `docs/` — the reading-game master plan and the Phrase Forest stage plans are
+  the live design record; content changes must follow them. The remaining docs
+  are retired infrastructure history.
+
+## Run it locally
+
+```bash
+docker compose up -d postgres          # PostgreSQL on 127.0.0.1:5432
+npm ci
+set -a && . ./.env.example && set +a   # the server does not auto-load .env
+npm run migrate
+npm run dev                            # API on 4173, Vite on 5173
+npm run storybook                      # Storybook on 6006
+```
+
+There is no `dotenv` dependency and `server/db.js` reads `process.env.DATABASE_URL`
+directly, so the environment must be exported into the shell as shown above.
+
+## Checks before finishing a change
+
+```bash
+npm run lint
+npm run coverage
+npm run test:e2e
+npm run test:storybook
+npm run build:storybook
+npm run build
+```
+
+These are the same steps the required `Test and build` CI job runs.
+
+## Rules
+
+- Keep `server/auth.js`, `server/content.js`, and `server/progress.js` at 100%
+  line, branch, and function coverage.
+- Keep the files listed in `vitest.config.mts` at 100% frontend coverage.
+- Keep every file under the 500-logical-line ESLint limit in `eslint.config.mjs`.
+- Never commit secrets or real player data.
